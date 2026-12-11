@@ -12,7 +12,11 @@ as_login_user git clean -ffdx
 COMMIT="$(as_login_user git rev-parse --short HEAD)"
 RELEASE="$(date -u +%Y%m%d%H%M%S)-${COMMIT}"
 
-[ -f "$PROJECT_PATH" ] || die "Progetto non trovato: $PROJECT_PATH"
+if [ ! -f "$PROJECT_PATH" ]; then
+  echo "Progetti presenti nel repository:"
+  as_login_user git ls-files '*.csproj' | sed 's/^/  /'
+  die "Progetto non trovato: $PROJECT_PATH (correggilo da Aggiorna sito > Impostazioni)"
+fi
 
 # Pin the SDK channel unless the repository has its own global.json.
 if [ ! -f "$SRC/global.json" ]; then

@@ -18,6 +18,16 @@ public static partial class Shell
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
     public static partial Regex EnvKeyRegex();
 
+    /// <summary>
+    /// Turns a configuration key (Smtp:Password) into its environment variable form
+    /// (Smtp__Password): ':' is not allowed in variable names on Linux, and ASP.NET Core
+    /// maps '__' back to ':'. Keys already in '__' form are returned unchanged.
+    /// </summary>
+    public static string ToEnvKey(string configKey) => configKey.Trim().Replace(":", "__");
+
+    /// <summary>The configuration key an environment variable maps to (Smtp__Password → Smtp:Password).</summary>
+    public static string ToConfigKey(string envKey) => envKey.Replace("__", ":");
+
     /// <summary>Alphanumeric password: safe in connection strings, SQL literals and systemd env files.</summary>
     public static string GeneratePassword(int length = 32)
     {

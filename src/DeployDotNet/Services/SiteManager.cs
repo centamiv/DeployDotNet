@@ -37,13 +37,8 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         // Saved early so a failed first deploy can still be updated or removed from the menu.
         await registry.SaveAsync(site, ct);
 
+        // Also writes the nginx vhost and issues the certificate (see CompleteEdgeSetupAsync).
         await DeployAsync(site, ct);
-        await ApplyNginxAsync(site, ct);
-
-        if (site.EnableHttps)
-        {
-            await IssueCertificateAsync(site, ct);
-        }
     }
 
     private async Task<string> CreateDatabaseAsync(SiteDefinition site, CancellationToken ct)
@@ -90,6 +85,48 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         await ActivateAsync(site, release, discardOnFailure: true, ct);
         site.LastDeployedAt = DateTimeOffset.UtcNow;
         await registry.SaveAsync(site, ct);
+
+        await CompleteEdgeSetupAsync(site, ct);
+    }
+
+    /// <summary>
+    /// Finishes what a failed first deploy left undone: the nginx vhost (written only once the
+    /// app runs) and the Let's Encrypt certificate, if HTTPS was requested.
+    /// </summary>
+    private async Task CompleteEdgeSetupAsync(SiteDefinition site, CancellationToken ct)
+    {
+        if (await host.ReadFileAsync(site.NginxConfPath, ct: ct) is null)
+        {
+            await ApplyNginxAsync(site, ct);
+        }
+
+        if (site.EnableHttps && !site.HttpsCertificateIssued)
+        {
+            try
+            {
+                await IssueCertificateAsync(site, ct);
+            }
+            catch (DnsNotReadyException ex)
+            {
+                throw new InvalidOperationException("Deploy completato e sito online in HTTP, ma " + ex.Message);
+            }
+            catch (RemoteCommandException ex)
+            {
+                throw new RemoteCommandException(
+                    "Deploy completato e sito online in HTTP, ma il certificato HTTPS non è stato emesso " +
+                    "(i DNS puntano al server?). Riprova da 'Abilita / rinnova HTTPS'", ex.Result);
+            }
+        }
+    }
+
+    /// <summary>.csproj files tracked in the site's repository (current checkout).</summary>
+    public async Task<IReadOnlyList<string>> ListProjectFilesAsync(SiteDefinition site, CancellationToken ct = default)
+    {
+        var src = Shell.Quote(site.Root + "/src");
+        var result = await host.RunAsync($"git -C {src} ls-files '*.csproj'", stream: false, ct: ct);
+        return result.Success
+            ? result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
     }
 
     public async Task ActivateAsync(SiteDefinition site, string release, bool discardOnFailure = false, CancellationToken ct = default)
@@ -137,6 +174,9 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         if (string.IsNullOrWhiteSpace(site.LetsEncryptEmail))
             throw new InvalidOperationException("Email Let's Encrypt mancante.");
 
+        // Let's Encrypt allows only 5 failed validations per hostname per hour: check DNS first.
+        await EnsureDnsPointsHereAsync(site, ct);
+
         var domains = string.Join(' ', site.Domains.Select(d => "-d " + Shell.Quote(d)));
         await SudoOrThrow(
             $"certbot certonly --nginx --non-interactive --agree-tos -m {Shell.Quote(site.LetsEncryptEmail)} " +
@@ -151,6 +191,50 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             await RestartAsync(site, ct);
         }
         await registry.SaveAsync(site, ct);
+    }
+
+    /// <summary>
+    /// Every domain must resolve (A or AAAA) and only to addresses of this server. A stray
+    /// AAAA record is a classic failure: Let's Encrypt prefers IPv6 when it exists.
+    /// </summary>
+    public async Task EnsureDnsPointsHereAsync(SiteDefinition site, CancellationToken ct = default)
+    {
+        var ips = await host.RunAsync(
+            "ip -o addr show scope global | awk '{print $4}' | cut -d/ -f1", stream: false, ct: ct);
+        var serverIps = ips.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(System.Net.IPAddress.Parse).ToHashSet();
+        // Behind 1:1 NAT (private address on the NIC) the public IP is unknown here: only check existence.
+        var behindNat = !serverIps.Any(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IsPrivate(ip));
+
+        var problems = new List<string>();
+        foreach (var domain in site.Domains)
+        {
+            var r = await host.RunAsync($"getent ahosts {Shell.Quote(domain)} | awk '{{print $1}}' | sort -u", stream: false, ct: ct);
+            var resolved = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(a => System.Net.IPAddress.TryParse(a, out var ip) ? ip : null).OfType<System.Net.IPAddress>()
+                .Select(ip => ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).Distinct().ToList();
+
+            if (resolved.Count == 0)
+                problems.Add($"{domain}: nessun record A/AAAA");
+            else if (!behindNat && resolved.Where(ip => !serverIps.Contains(ip)).ToList() is { Count: > 0 } foreign)
+                problems.Add($"{domain}: punta a {string.Join(", ", foreign)}, che non è questo server");
+        }
+
+        if (problems.Count > 0)
+        {
+            var expected = string.Join(" / ", serverIps.Where(ip => !IsPrivate(ip)));
+            throw new DnsNotReadyException(
+                "DNS non pronti per HTTPS:\n  " + string.Join("\n  ", problems) +
+                $"\nCrea i record A (e AAAA, se usi IPv6) verso {expected} e riprova quando si sono propagati.");
+        }
+    }
+
+    private static bool IsPrivate(System.Net.IPAddress ip)
+    {
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] is >= 64 and <= 127);
     }
 
     public Task RestartAsync(SiteDefinition site, CancellationToken ct = default) =>
@@ -220,3 +304,5 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             .Select(l => l.Trim())
             .LastOrDefault(l => l.StartsWith(key + "=", StringComparison.Ordinal))?[(key.Length + 1)..];
 }
+
+public sealed class DnsNotReadyException(string message) : InvalidOperationException(message);

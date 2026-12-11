@@ -27,8 +27,8 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
             error: "URL SSH (git@...) o HTTPS");
         var branch = Ask("Branch:", "main");
         var project = Ask("Percorso del .csproj nel repo (es. src/Web/Web.csproj):",
-            validate: v => v.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && !v.StartsWith('/') && !v.Contains(".."),
-            error: "Percorso relativo a un file .csproj");
+            validate: IsValidProjectPath,
+            error: "Percorso relativo a un file .csproj (es. src/Web/Web.csproj)");
         var channel = Choose(".NET SDK", ServerProvisioner.SupportedChannels);
         var environment = Ask("ASPNETCORE_ENVIRONMENT:", "Production");
 
@@ -76,6 +76,11 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         var manager = new SiteManager(host, registry);
         await UiHelpers.RunAsync($"Creazione {site.Name}", () => manager.CreateAsync(site));
     }
+
+    public static bool IsValidProjectPath(string v) =>
+        v.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        && Path.GetFileName(v).Length > ".csproj".Length
+        && !v.StartsWith('/') && !v.Contains("..") && !v.Contains('\\');
 
     private static List<string> ParseDomains(string value) =>
         value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
