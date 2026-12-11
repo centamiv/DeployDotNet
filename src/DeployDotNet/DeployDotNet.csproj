@@ -9,8 +9,22 @@
     <RootNamespace>DeployDotNet</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <PackAsTool>true</PackAsTool>
-    <ToolCommandName>deploydotnet</ToolCommandName>
+
+    <!-- Overridden by the release workflow with -p:Version=<tag> -->
+    <Version>0.0.0-dev</Version>
+    <Product>DeployDotNet</Product>
+    <Description>Provisioning e deploy di app ASP.NET Core / Blazor su VPS Ubuntu (nginx + systemd)</Description>
+  </PropertyGroup>
+
+  <!-- Release binaries (dotnet publish -r win-x64 | osx-arm64): one self-contained executable,
+       no .NET runtime needed on the user's machine. No trimming: System.Text.Json and
+       Spectre.Console use reflection. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>

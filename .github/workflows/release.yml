@@ -1,0 +1,129 @@
+# Builds the release zips (Windows x64, macOS Apple Silicon) and publishes a GitHub Release.
+#
+#   git tag v1.2.0 && git push origin v1.2.0   -> release "v1.2.0" with
+#     deploydotnet-1.2.0-win-x64.zip
+#     deploydotnet-1.2.0-osx-arm64.zip
+#     SHA256SUMS.txt
+#
+# Tags with a suffix (v1.2.0-beta.1) become pre-releases.
+# "Run workflow" from the Actions tab builds the zips as artifacts only (version 0.0.0-ci.<run>).
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - rid: win-x64
+            os: ubuntu-latest
+            exe: deploydotnet.exe
+          # Built on macOS: the SDK ad-hoc signs the executable only on a macOS host,
+          # and Apple Silicon refuses to run unsigned binaries.
+          - rid: osx-arm64
+            os: macos-latest
+            exe: deploydotnet
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version '$VERSION' is not SemVer (expected tag vMAJOR.MINOR.PATCH[-suffix])"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      - name: Publish
+        shell: bash
+        run: |
+          dotnet publish src/DeployDotNet/DeployDotNet.csproj \
+            -c Release -r ${{ matrix.rid }} \
+            -p:Version=${{ steps.version.outputs.version }} \
+            -o out/${{ matrix.rid }}
+
+      - name: Smoke test
+        if: matrix.rid == 'osx-arm64'
+        run: ./out/osx-arm64/deploydotnet --version
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          NAME="deploydotnet-${{ steps.version.outputs.version }}-${{ matrix.rid }}"
+          mkdir -p "dist/$NAME"
+          cp "out/${{ matrix.rid }}/${{ matrix.exe }}" "dist/$NAME/"
+          cp README.md "dist/$NAME/"
+          chmod +x "dist/$NAME/${{ matrix.exe }}"
+          # zip keeps the Unix executable bit for the macOS binary
+          (cd dist && zip -r -9 "$NAME.zip" "$NAME")
+          echo "zip=dist/$NAME.zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.rid }}
+          path: ${{ steps.package.outputs.zip }}
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum *.zip | tee SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE=""
+          [[ "$TAG" == *-* ]] && PRERELEASE="--prerelease"
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "DeployDotNet $TAG" \
+            --generate-notes \
+            --verify-tag \
+            $PRERELEASE
