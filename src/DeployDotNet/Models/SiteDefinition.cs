@@ -32,6 +32,9 @@ public sealed class SiteDefinition
     public string? DatabaseName { get; set; }
     public string? DatabaseUser { get; set; }
 
+    /// <summary>The site got a Redis connection string (ConnectionStrings__Redis).</summary>
+    public bool UseRedis { get; set; }
+
     public bool EnableHttps { get; set; }
     public string? LetsEncryptEmail { get; set; }
     public bool HttpsCertificateIssued { get; set; }
@@ -63,4 +66,5 @@ public static class RemotePaths
     public const string ConfigRoot = "/etc/deploydotnet";
     public const string SitesDir = ConfigRoot + "/sites";
     public const string EnvDir = ConfigRoot + "/env";
+    public const string SecretsDir = ConfigRoot + "/secrets";
 }

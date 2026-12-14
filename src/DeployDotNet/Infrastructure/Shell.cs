@@ -32,8 +32,13 @@ public static partial class Shell
     public static string GeneratePassword(int length = 32)
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-        var sb = new StringBuilder(length);
-        for (var i = 0; i < length; i++) sb.Append(chars[RandomNumberGenerator.GetInt32(chars.Length)]);
-        return sb.ToString();
+        // SQL Server's password policy wants upper case, lower case and digits: guarantee all three.
+        while (true)
+        {
+            var sb = new StringBuilder(length);
+            for (var i = 0; i < length; i++) sb.Append(chars[RandomNumberGenerator.GetInt32(chars.Length)]);
+            var pwd = sb.ToString();
+            if (pwd.Any(char.IsUpper) && pwd.Any(char.IsLower) && pwd.Any(char.IsDigit)) return pwd;
+        }
     }
 }

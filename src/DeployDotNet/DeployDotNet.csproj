@@ -10,8 +10,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
-    <!-- Overridden by the release workflow with -p:Version=<tag> -->
-    <Version>0.0.0-dev</Version>
+    <!-- Keep in step with CHANGELOG.md. The release workflow overrides it with -p:Version=<tag>. -->
+    <Version>1.1.0</Version>
     <Product>DeployDotNet</Product>
     <Description>Provisioning e deploy di app ASP.NET Core / Blazor su VPS Ubuntu (nginx + systemd)</Description>
   </PropertyGroup>

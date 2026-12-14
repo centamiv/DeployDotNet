@@ -1,10 +1,10 @@
-# Variables: DOTNET_CHANNELS (e.g. "10.0 11.0"), INSTALL_POSTGRES (1/0), INSTALL_MARIADB (1/0)
+# Variables: DOTNET_CHANNELS (e.g. "10.0 11.0"). Databases and Redis: service-install.sh
 
 log "Aggiornamento indici pacchetti"
 apt-get update -y
 
 log "Pacchetti di base (nginx, git, ufw, certbot, unattended-upgrades)"
-apt-get install -y --no-install-recommends \
+apt_install --no-install-recommends \
   ca-certificates curl git rsync nginx ufw certbot python3-certbot-nginx \
   unattended-upgrades software-properties-common acl
 
@@ -27,21 +27,9 @@ for ch in ${DOTNET_CHANNELS}; do
     fi
   fi
   apt-cache show "$pkg" >/dev/null 2>&1 || die "$pkg non disponibile per questa versione di Ubuntu"
-  apt-get install -y "$pkg"
+  apt_install "$pkg"
 done
 dotnet --list-sdks
-
-if [ "${INSTALL_POSTGRES}" = "1" ]; then
-  log "PostgreSQL"
-  apt-get install -y postgresql
-  systemctl enable --now postgresql
-fi
-
-if [ "${INSTALL_MARIADB}" = "1" ]; then
-  log "MariaDB"
-  apt-get install -y mariadb-server
-  systemctl enable --now mariadb
-fi
 
 log "Firewall (ufw): SSH + HTTP/HTTPS"
 ufw allow OpenSSH

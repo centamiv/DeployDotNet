@@ -12,8 +12,9 @@ public sealed class MainMenu(RemoteHost host)
     private readonly SiteRegistry _registry = new(host);
     private readonly ServerProvisioner _provisioner = new(host);
     private SiteManager Sites => new(host, _registry);
+    private ServicesMenu ServicesMenu => new(new ServiceManager(host, _registry));
 
-    private enum Action { List, Add, Update, Remove, Provision, ServerStatus, Disconnect }
+    private enum Action { List, Add, Update, Remove, Services, Provision, ServerStatus, Disconnect }
 
     private static readonly Dictionary<Action, string> Labels = new()
     {
@@ -21,7 +22,8 @@ public sealed class MainMenu(RemoteHost host)
         [Action.Add] = "Aggiungi sito",
         [Action.Update] = "Aggiorna sito",
         [Action.Remove] = "Rimuovi sito",
-        [Action.Provision] = "Provisioning server (nginx, .NET, firewall, DB)",
+        [Action.Services] = "Servizi: database e Redis (installa / disinstalla)",
+        [Action.Provision] = "Provisioning server (nginx, .NET, firewall)",
         [Action.ServerStatus] = "Stato server",
         [Action.Disconnect] = "Cambia server / Disconnetti",
     };
@@ -38,6 +40,7 @@ public sealed class MainMenu(RemoteHost host)
             {
                 case Action.List: await ListAsync(); break;
                 case Action.Add: await new AddSiteWizard(host, _registry).RunAsync(); break;
+                case Action.Services: await ServicesMenu.RunAsync(); break;
                 case Action.Update: await new UpdateSiteMenu(Sites, _registry).RunAsync(); break;
                 case Action.Remove: await RemoveAsync(); break;
                 case Action.Provision: await ProvisionAsync(); break;
@@ -60,7 +63,7 @@ public sealed class MainMenu(RemoteHost host)
         }
 
         var table = new Table().Border(TableBorder.Rounded)
-            .AddColumns("Sito", "Domini", "Branch", ".NET", "Porta", "DB", "HTTPS", "Release", "Ultimo deploy");
+            .AddColumns("Sito", "Domini", "Branch", ".NET", "Porta", "DB", "Redis", "HTTPS", "Release", "Ultimo deploy");
         foreach (var s in sites)
         {
             table.AddRow(
@@ -70,6 +73,7 @@ public sealed class MainMenu(RemoteHost host)
                 s.DotnetChannel,
                 s.InternalPort.ToString(),
                 s.Database.ToString(),
+                s.UseRedis ? "sì" : "-",
                 s.HttpsCertificateIssued ? "[green]sì[/]" : s.EnableHttps ? "[yellow]in attesa[/]" : "no",
                 Markup.Escape(s.CurrentRelease ?? "-"),
                 s.LastDeployedAt?.ToLocalTime().ToString("g") ?? "-");
@@ -84,11 +88,13 @@ public sealed class MainMenu(RemoteHost host)
             .Title("Quali SDK .NET installare?")
             .AddChoices(ServerProvisioner.SupportedChannels)
             .Select(ServerProvisioner.SupportedChannels[0]));
-        var pg = AnsiConsole.Confirm("Installare PostgreSQL?", false);
-        var maria = AnsiConsole.Confirm("Installare MariaDB?", false);
         if (!AnsiConsole.Confirm($"Procedo con il provisioning di {Markup.Escape(host.Profile.Host)}?")) return;
 
-        await UiHelpers.RunAsync("Provisioning", () => _provisioner.ProvisionAsync(channels, pg, maria));
+        if (await UiHelpers.RunAsync("Provisioning", () => _provisioner.ProvisionAsync(channels))
+            && AnsiConsole.Confirm("Vuoi installare ora database o Redis?", false))
+        {
+            await ServicesMenu.RunAsync();
+        }
     }
 
     private async Task RemoveAsync()

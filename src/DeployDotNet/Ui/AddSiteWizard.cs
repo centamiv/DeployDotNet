@@ -32,7 +32,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         var channel = Choose(".NET SDK", ServerProvisioner.SupportedChannels);
         var environment = Ask("ASPNETCORE_ENVIRONMENT:", "Production");
 
-        var db = Choose("Database", Enum.GetValues<DatabaseKind>());
+        var (db, useRedis) = await ChooseServicesAsync();
         string? dbName = null, dbUser = null;
         if (db != DatabaseKind.None)
         {
@@ -65,6 +65,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
             Database = db,
             DatabaseName = dbName,
             DatabaseUser = dbUser,
+            UseRedis = useRedis,
             EnableHttps = https,
             LetsEncryptEmail = email,
             InternalPort = await registry.AllocatePortAsync(),
@@ -75,6 +76,53 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
 
         var manager = new SiteManager(host, registry);
         await UiHelpers.RunAsync($"Creazione {site.Name}", () => manager.CreateAsync(site));
+    }
+
+    /// <summary>
+    /// Offers the databases installed on the server (or installs one on the spot) and Redis.
+    /// </summary>
+    private async Task<(DatabaseKind Db, bool Redis)> ChooseServicesAsync()
+    {
+        var services = new ServiceManager(host, registry);
+        var states = await services.StatusAsync();
+        var menu = new ServicesMenu(services);
+
+        const string none = "Nessuno";
+        var options = new List<(string Label, ServiceKind? Kind, bool Installed)> { (none, null, true) };
+        foreach (var s in states.Where(s => ServiceManager.AsDatabase(s.Kind) is not null))
+        {
+            var name = ServiceManager.DisplayName(s.Kind);
+            options.Add(s.Installed
+                ? ($"{name} {s.Version}", s.Kind, true)
+                : ($"{name} (non installato: installalo ora)", s.Kind, false));
+        }
+
+        var db = DatabaseKind.None;
+        while (true)
+        {
+            var picked = options[options.Select(o => o.Label).ToList()
+                .IndexOf(Choose("Database", options.Select(o => o.Label)))];
+            if (picked.Kind is null) break;
+            if (picked.Installed || await menu.InstallAsync(states, picked.Kind))
+            {
+                db = ServiceManager.AsDatabase(picked.Kind.Value)!.Value;
+                break;
+            }
+            AnsiConsole.MarkupLine("[yellow]Database non installato: scegline un altro o 'Nessuno'.[/]");
+        }
+
+        var redis = states.First(s => s.Kind == ServiceKind.Redis);
+        bool useRedis;
+        if (redis.Installed)
+        {
+            useRedis = AnsiConsole.Confirm($"Collegare Redis {Markup.Escape(redis.Version ?? "")}? (aggiunge ConnectionStrings:Redis)", false);
+        }
+        else
+        {
+            useRedis = AnsiConsole.Confirm("Serve Redis? (non è installato: lo installo ora)", false)
+                       && await menu.InstallAsync(states, ServiceKind.Redis);
+        }
+        return (db, useRedis);
     }
 
     public static bool IsValidProjectPath(string v) =>
@@ -94,6 +142,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         .NET:        {s.DotnetChannel}   Ambiente: {s.AspNetCoreEnvironment}
         Porta:       127.0.0.1:{s.InternalPort}
         Database:    {s.Database}{(s.Database == DatabaseKind.None ? "" : $" ({s.DatabaseName} / {s.DatabaseUser})")}
+        Redis:       {(s.UseRedis ? "sì" : "no")}
         HTTPS:       {(s.EnableHttps ? "sì" : "no")}
         Percorsi:    {s.Root}, servizio {s.ServiceName}
         """);

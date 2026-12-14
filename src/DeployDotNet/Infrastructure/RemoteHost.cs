@@ -70,8 +70,10 @@ public sealed class RemoteHost : IDisposable
             }
         }
 
-        var ssh = new SshClient(info);
-        var sftp = new SftpClient(info);
+        // Keep-alives stop NATs and firewalls from silently dropping a connection that sits quiet
+        // during long steps (package downloads, builds), and let a dead link surface as an error.
+        var ssh = new SshClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
+        var sftp = new SftpClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
         ssh.HostKeyReceived += VerifyHostKey;
         sftp.HostKeyReceived += VerifyHostKey;
         try

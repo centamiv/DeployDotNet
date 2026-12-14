@@ -1,11 +1,12 @@
 # DeployDotNet
 
 **DeployDotNet** è un tool da riga di comando, con menu interattivo, per mettere online applicazioni
-**ASP.NET Core e Blazor** (.NET 10 e .NET 11) su un **VPS Ubuntu**. Fa due cose:
+**ASP.NET Core e Blazor** (.NET 10 e .NET 11) su un **VPS Ubuntu**. Fa tre cose:
 
 1. **Provisioning del server**: installa e configura tutto quello che serve (nginx, SDK .NET, firewall,
-   certbot, aggiornamenti di sicurezza automatici, PostgreSQL o MariaDB se richiesti).
-2. **Gestione dei siti**: aggiunge, aggiorna e rimuove applicazioni, ciascuna con il proprio utente di
+   certbot, aggiornamenti di sicurezza automatici).
+2. **Servizi**: installa e disinstalla PostgreSQL, MariaDB, SQL Server e Redis, scegliendo la versione.
+3. **Gestione dei siti**: aggiunge, aggiorna e rimuove applicazioni, ciascuna con il proprio utente di
    sistema, servizio systemd, virtual host nginx, certificato HTTPS, database e segreti.
 
 Lavora interamente da remoto: lo lanci sul tuo computer (Windows o Mac), lui si collega al VPS via SSH e
@@ -25,6 +26,7 @@ con in più un deploy a release con health check e rollback automatico.
 - [Installazione](#installazione)
 - [Primo utilizzo, passo per passo](#primo-utilizzo-passo-per-passo)
 - [I menu](#i-menu)
+- [Database e Redis](#database-e-redis)
 - [Preparare l'applicazione](#preparare-lapplicazione)
 - [Segreti e variabili d'ambiente](#segreti-e-variabili-dambiente)
 - [HTTPS e DNS](#https-e-dns)
@@ -175,9 +177,10 @@ la tiene solo in memoria e non la salva.
 
 ### 3. Provisioning del server
 
-Dal menu principale scegli **Provisioning server** e seleziona:
-- gli SDK .NET da installare (10.0, 11.0 o entrambi);
-- se installare PostgreSQL e/o MariaDB (puoi farlo anche dopo: vengono installati al bisogno).
+Dal menu principale scegli **Provisioning server** e seleziona gli SDK .NET da installare (10.0, 11.0
+o entrambi). Alla fine il tool chiede se vuoi installare subito un database o Redis: puoi farlo anche
+dopo, dal menu **Servizi** o direttamente durante la creazione di un sito
+(vedi [Database e Redis](#database-e-redis)).
 
 Il provisioning si può ripetere quando vuoi senza danni: lo stesso comando aggiorna e ripara.
 Dettagli in [`provision-server.sh`](src/DeployDotNet/Scripts/provision-server.sh):
@@ -202,11 +205,13 @@ Scegli **Aggiungi sito** e rispondi alle domande:
 | Percorso del .csproj | `src/Shop.Web/Shop.Web.csproj` | relativo alla radice del repo, il progetto web da pubblicare |
 | .NET SDK | `10.0` | deve essere installato dal provisioning |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | |
-| Database | `PostgreSql` / `MariaDb` / `None` | nome DB e utente proposti dal nome del sito |
+| Database | `PostgreSQL 18.7` / `Nessuno` | elenca i database installati sul server; quelli non installati si possono installare al momento, scegliendo la versione |
+| Redis | sì / no | aggiunge la connection string `ConnectionStrings:Redis`; se Redis non è installato lo installa |
 | HTTPS | sì | richiede email e l'accettazione dei termini di Let's Encrypt |
 
 Dopo il riepilogo e la conferma il tool:
-1. crea database e utente con una password casuale e salva la connection string tra i segreti;
+1. crea database e utente con una password casuale e salva la connection string tra i segreti
+   (e, se richiesto, quella di Redis);
 2. crea l'utente di sistema e le cartelle e clona il repository;
 3. compila (`dotnet publish -c Release`) e crea la prima release;
 4. scrive il servizio systemd, avvia l'app e controlla che risponda;
@@ -229,8 +234,9 @@ Se qualcosa va storto (es. percorso del `.csproj` sbagliato), il sito resta regi
 | Aggiungi sito | procedura guidata descritta sopra |
 | Aggiorna sito | sottomenu di gestione del sito (sotto) |
 | Rimuovi sito | elimina servizio, nginx, file, utente; chiede se eliminare anche database e certificato; per sicurezza richiede di digitare il nome del sito |
+| Servizi | installa e disinstalla PostgreSQL, MariaDB, SQL Server e Redis (vedi sotto) |
 | Provisioning server | installa / aggiorna il software di base |
-| Stato server | sistema operativo, uptime, disco, RAM, versioni di nginx e .NET, stato dei database |
+| Stato server | sistema operativo, uptime, disco, RAM, versioni di nginx e .NET, stato di database e Redis |
 | Cambia server / Disconnetti | torna alla scelta del server |
 
 ### Aggiorna sito
@@ -246,6 +252,68 @@ Se qualcosa va storto (es. percorso del `.csproj` sbagliato), il sito resta regi
 | Cambia branch | cambia il branch da cui fare deploy |
 | Abilita / rinnova HTTPS | controlla i DNS e chiede il certificato a Let's Encrypt |
 | Rigenera configurazione | riscrive servizio systemd e nginx dai modelli attuali e riavvia (utile dopo un aggiornamento del tool) |
+
+---
+
+## Database e Redis
+
+Il menu **Servizi** mostra una tabella con ogni servizio: stato, versione installata, origine dei
+pacchetti e siti che lo usano. Da lì puoi installarne o disinstallarne uno.
+
+### Versioni disponibili (Ubuntu 26.04)
+
+Quando una versione è nell'archivio di Ubuntu viene presa da lì, perché riceve le patch di sicurezza
+in automatico tramite `unattended-upgrades`. Le altre arrivano dal repository ufficiale del produttore,
+aggiunto al momento e rimosso con la disinstallazione.
+
+| Servizio | Versioni | Origine |
+| --- | --- | --- |
+| PostgreSQL | **18** (consigliata), 19, 17, 16, 15 | 18: archivio Ubuntu; le altre: [PGDG](https://wiki.postgresql.org/wiki/Apt) |
+| MariaDB | **11.8 LTS** (consigliata), 12.3 LTS, 13.1 rolling | 11.8: archivio Ubuntu; le altre: mirror ufficiali `deb.mariadb.org` |
+| SQL Server | 2025 (17.x), edizioni Express, Developer, Standard, Enterprise | repository Microsoft; su 26.04 il canale `mssql-server-preview` |
+| Redis | **8.0** (consigliata), 8.x più recente | 8.0: archivio Ubuntu; l'altra: `packages.redis.io` |
+
+Le versioni dai repository esterni **non** si aggiornano da sole: per le patch usa `sudo apt upgrade`
+sul server. Rispetto alla versione scelta ricevono solo aggiornamenti minori (PostgreSQL 17 resta 17,
+MariaDB 12.3 resta 12.3); Redis da `packages.redis.io` segue invece l'ultima versione pubblicata.
+
+### Cosa configura il tool
+
+- **Tutti i servizi ascoltano solo su localhost** (oltre al firewall, che comunque blocca le loro porte).
+- **PostgreSQL / MariaDB**: autenticazione amministrativa locale come root (`sudo -u postgres psql`,
+  `sudo mariadb`). Ogni sito riceve un database e un utente propri con password casuale.
+- **SQL Server**:
+  - la password di `sa` è generata e salvata in `/etc/deploydotnet/secrets/sqlserver.env` (solo root);
+  - per ogni sito il tool crea un login con il ruolo `db_owner` sul suo database;
+  - durante l'installazione chiede l'edizione, la memoria massima (default: metà della RAM, minimo
+    2 GB) e l'accettazione della licenza Microsoft;
+  - installa anche `sqlcmd` (`/opt/mssql-tools18/bin/sqlcmd`).
+  > **Attenzione**: per Ubuntu 26.04 Microsoft pubblica SQL Server 2025 solo nel canale di anteprima
+  > (`packages.microsoft.com/ubuntu/26.04/mssql-server-preview`): stessa versione 17.x, ma il supporto a
+  > 26.04 non è ancora certificato per la produzione. Il tool sceglie da solo il canale migliore
+  > disponibile: quello 2025 per la versione di Ubuntu del server, se esiste (Microsoft lo pubblicherà
+  > alla certificazione); altrimenti il preview; altrimenti i pacchetti per 24.04. Installa sempre una
+  > build 17.x e la blocca con un pin apt, così il canale preview non porta a una versione successiva in
+  > anteprima. Per dati importanti, finché il supporto è in anteprima, valuta PostgreSQL o un server
+  > Ubuntu 24.04.
+  > Express è gratuita anche in produzione (fino a 50 GB per database); **Developer non è utilizzabile in
+  > produzione**; Standard ed Enterprise richiedono una licenza.
+- **Redis**:
+  - password generata (`requirepass`), salvata in `/etc/deploydotnet/secrets/redis.env`;
+  - memoria massima a scelta (default 256 MB): oltre il limite elimina le chiavi usate meno di recente
+    (`allkeys-lru`), adatto alla cache. Con `0` non c'è limite;
+  - le impostazioni del tool sono in `/etc/redis/deploydotnet.conf`, incluso in fondo a `redis.conf`.
+
+### Disinstallare e cambiare versione
+
+- Un servizio usato da un sito non si può disinstallare: rimuovi prima il sito (con il suo database).
+- Alla disinstallazione il tool chiede se eliminare anche **dati e configurazione**:
+  - **sì**: elimina tutto (database, file di configurazione, password salvate). È irreversibile;
+  - **no**: elimina solo i programmi. Reinstallando la stessa versione ritrovi i dati e le password.
+- Per cambiare versione: disinstalla e reinstalla. Il tool **non migra i dati** tra versioni principali
+  diverse (es. PostgreSQL 17 → 18). Se ti servono, fai prima un dump (`pg_dump`, `mariadb-dump`) e
+  ripristinalo dopo.
+- Se un'installazione fallisce, i repository appena aggiunti vengono rimossi, così `apt` resta in ordine.
 
 ---
 
@@ -278,7 +346,16 @@ Cose a cui fare attenzione:
   builder.Services.AddDbContext<AppDb>(o =>
       o.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));   // PostgreSQL
   // MariaDB (Pomelo): o.UseMySql(cs, ServerVersion.AutoDetect(cs))
+  // SQL Server:      o.UseSqlServer(cs)   (Server=127.0.0.1,1433;...;TrustServerCertificate=True)
   ```
+- **Redis**: se l'hai collegato, la connection string arriva come `ConnectionStrings:Redis`
+  (`localhost:6379,password=...`):
+  ```csharp
+  builder.Services.AddStackExchangeRedisCache(o =>
+      o.Configuration = builder.Configuration.GetConnectionString("Redis"));
+  ```
+  Redis è condiviso tra i siti del server: se più siti lo usano, dai a ciascuno un prefisso
+  (`o.InstanceName = "shop:"`).
 - **Migrazioni EF Core**: il tool non le esegue. Il modo più semplice è applicarle all'avvio:
   ```csharp
   using (var scope = app.Services.CreateScope())
@@ -384,6 +461,7 @@ Il riavvio comporta qualche secondo di indisponibilità: non è un deploy *zero-
 | Servizio | `/etc/systemd/system/dd-<sito>.service` |
 | nginx | `/etc/nginx/sites-available/<sito>.conf` (+ link in `sites-enabled`) |
 | Certificato | `/etc/letsencrypt/live/<sito>/` |
+| Password amministrative di SQL Server e Redis (root, 0600) | `/etc/deploydotnet/secrets/` |
 
 I file di systemd e nginx sono generati dal tool: le modifiche fatte a mano vengono sovrascritte da
 **Rigenera configurazione** e da alcune operazioni (es. HTTPS).
@@ -411,6 +489,7 @@ sudo certbot certificates
   domini sconosciuti.
 - **Firewall** `ufw` con solo SSH, HTTP e HTTPS; aggiornamenti di sicurezza automatici.
 - **Password dei database** casuali (32 caratteri), conservate solo nel file dei segreti.
+- **Database e Redis solo su localhost**; Redis con password.
 
 ---
 
@@ -426,6 +505,8 @@ sudo certbot certificates
 | `Nessun SDK X installato` / `dotnet-sdk-X non disponibile` | Rilancia il **Provisioning** selezionando quel canale. |
 | `Health check fallito` | L'app non parte o non risponde entro 30 secondi. Le righe di log mostrate indicano il motivo (eccezione all'avvio, connection string mancante, porta fissata in `appsettings.json`...). La release precedente resta attiva. |
 | `DNS non pronti per HTTPS` | Mancano i record A/AAAA o puntano altrove: vedi [HTTPS e DNS](#https-e-dns). |
+| `... non è installato: installalo da Servizi` | Il sito usa un database (o Redis) che non c'è sul server: installalo dal menu **Servizi**. |
+| `... è usato da: <siti>` alla disinstallazione | Rimuovi prima quei siti, oppure lascia installato il servizio. |
 | Il sito risponde 502 | Il servizio è fermo o in crash: **Stato e log**. |
 | Il sito non risponde affatto | DNS non ancora propagati, oppure firewall del provider che blocca le porte 80/443. |
 
@@ -436,6 +517,9 @@ sudo certbot certificates
 - I domini di un sito esistente non si possono ancora modificare dal menu.
 - Le migrazioni del database non vengono eseguite dal tool (vedi [Preparare l'applicazione](#preparare-lapplicazione)).
 - Nessun backup automatico dei database.
+- Una sola versione per servizio alla volta; cambiare versione non migra i dati.
+- Un sito esistente non si può ancora collegare a un database o a Redis dal menu: si fa alla creazione.
+- SQL Server solo su server x86-64 (amd64).
 - Il deploy riavvia il processo: pochi secondi di indisponibilità.
 - Solo Ubuntu (apt, ufw, systemd).
 
@@ -460,7 +544,7 @@ per SSH e SFTP.
 ```bash
 dotnet build                                   # compila (gli avvisi sono errori)
 dotnet run --project src/DeployDotNet          # avvia
-dotnet publish src/DeployDotNet -c Release -r osx-arm64 -p:Version=1.0.0   # eseguibile singolo
+dotnet publish src/DeployDotNet -c Release -r osx-arm64 -p:Version=1.1.0   # eseguibile singolo
 ```
 
 ---
@@ -470,9 +554,12 @@ dotnet publish src/DeployDotNet -c Release -r osx-arm64 -p:Version=1.0.0   # ese
 Le release sono automatiche: il workflow [`.github/workflows/release.yml`](.github/workflows/release.yml)
 parte quando si fa push di un tag di versione.
 
+Prima del tag aggiorna [`CHANGELOG.md`](CHANGELOG.md) e `<Version>` in
+[`DeployDotNet.csproj`](src/DeployDotNet/DeployDotNet.csproj) (la versione delle build locali), fai commit e push, poi:
+
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 Il workflow:

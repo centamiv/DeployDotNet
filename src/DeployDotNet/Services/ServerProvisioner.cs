@@ -7,13 +7,11 @@ public sealed class ServerProvisioner(RemoteHost host)
     public static readonly string[] SupportedChannels = ["10.0", "11.0"];
 
     /// <summary>Base setup of the VPS. Idempotent: can be re-run safely.</summary>
-    public async Task ProvisionAsync(IEnumerable<string> dotnetChannels, bool postgres, bool mariadb, CancellationToken ct = default)
+    public async Task ProvisionAsync(IEnumerable<string> dotnetChannels, CancellationToken ct = default)
     {
         var script = ScriptLibrary.Render("provision-server.sh", new Dictionary<string, string?>
         {
             ["DOTNET_CHANNELS"] = string.Join(' ', dotnetChannels),
-            ["INSTALL_POSTGRES"] = postgres ? "1" : "0",
-            ["INSTALL_MARIADB"] = mariadb ? "1" : "0",
         });
         await RunOrThrow(script, "Provisioning del server fallito", ct);
     }
@@ -27,8 +25,9 @@ public sealed class ServerProvisioner(RemoteHost host)
             echo "RAM:     $(free -h | awk '/Mem:/ {print $3" usati su "$2}')"
             echo "nginx:   $(command -v nginx >/dev/null && nginx -v 2>&1 | sed 's/.*\///' || echo 'non installato')"
             echo ".NET SDK:"; (dotnet --list-sdks 2>/dev/null || echo 'non installato') | sed 's/^/  /'
-            echo "PostgreSQL: $(systemctl is-active postgresql 2>/dev/null || true)"
-            echo "MariaDB:    $(systemctl is-active mariadb 2>/dev/null || true)"
+            for u in postgresql mariadb mssql-server redis-server; do
+              if systemctl list-unit-files "$u.service" >/dev/null 2>&1; then printf '%-13s %s\n' "$u:" "$(systemctl is-active "$u" 2>/dev/null || true)"; fi
+            done
             """;
         return (await host.RunAsync(cmd, stream: false, ct: ct)).Output;
     }

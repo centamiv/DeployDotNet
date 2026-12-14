@@ -15,6 +15,8 @@ public static class ScriptLibrary
         sb.AppendLine("#!/usr/bin/env bash");
         sb.AppendLine("set -euo pipefail");
         sb.AppendLine("export DEBIAN_FRONTEND=noninteractive");
+        // No terminal behind us: an unexpected prompt (dpkg conffile, debconf) must fail, not hang.
+        sb.AppendLine("exec </dev/null");
         sb.AppendLine("export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1");
         if (variables is not null)
         {

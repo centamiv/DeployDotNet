@@ -21,6 +21,10 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         {
             env[ConnectionStringKey] = await CreateDatabaseAsync(site, ct);
         }
+        if (site.UseRedis)
+        {
+            env[ServiceManager.RedisConnectionStringKey] = await RedisConnectionStringAsync(ct);
+        }
 
         await RunOrThrow("site-create.sh", "Creazione del sito fallita", ct, new()
         {
@@ -55,8 +59,19 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         {
             DatabaseKind.PostgreSql => $"Host=localhost;Database={site.DatabaseName};Username={site.DatabaseUser};Password={password}",
             DatabaseKind.MariaDb => $"Server=localhost;Database={site.DatabaseName};User={site.DatabaseUser};Password={password}",
+            // Encrypted by default (Microsoft.Data.SqlClient): the local server has a self-signed certificate.
+            // 127.0.0.1, not localhost: SQL Server listens on IPv4 loopback only and clients may try ::1 first.
+            DatabaseKind.SqlServer => $"Server=127.0.0.1,1433;Database={site.DatabaseName};User Id={site.DatabaseUser};Password={password};TrustServerCertificate=True",
             _ => throw new ArgumentOutOfRangeException(nameof(site)),
         };
+    }
+
+    private async Task<string> RedisConnectionStringAsync(CancellationToken ct)
+    {
+        var content = await host.ReadFileAsync(ServiceManager.SecretFile(ServiceKind.Redis), sudo: true, ct: ct);
+        if (!EnvFile.Parse(content).TryGetValue("REDIS_PASSWORD", out var password))
+            throw new InvalidOperationException("Redis non è installato su questo server: installalo da Servizi.");
+        return $"localhost:6379,password={password}";
     }
 
     // --------------------------------------------------------------- update

@@ -5,4 +5,5 @@ public enum DatabaseKind
     None,
     PostgreSql,
     MariaDb,
+    SqlServer,
 }
