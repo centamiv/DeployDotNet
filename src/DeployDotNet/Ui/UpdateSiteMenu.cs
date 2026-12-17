@@ -60,9 +60,15 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
         if (choice == verify)
         {
             var r = await manager.TestDeployKeyAsync(site);
-            if (r.Success)
+            var branches = DeployKeyUi.ParseBranchCheck(r);
+            if (r.Success || branches is not null)
             {
-                AnsiConsole.MarkupLine("[green]✔ Access works.[/]");
+                if (branches is null) AnsiConsole.MarkupLine("[green]✔ Access works.[/]");
+                else
+                {
+                    DeployKeyUi.ReportMissingBranch(site, branches);
+                    if (branches.Length > 0) AnsiConsole.MarkupLine("[grey]Change it from \"Change branch\" in this menu.[/]");
+                }
                 if (!key.InUse) await UiHelpers.RunAsync("Activating the deploy key", () => manager.ActivateDeployKeyAsync(site));
             }
             else

@@ -25,6 +25,9 @@ public sealed class ServerProvisioner(RemoteHost host)
             echo "RAM:     $(free -h | awk '/Mem:/ {print $3" used of "$2}')"
             echo "nginx:   $(command -v nginx >/dev/null && nginx -v 2>&1 | sed 's/.*\///' || echo 'not installed')"
             echo ".NET SDK:"; (dotnet --list-sdks 2>/dev/null || echo 'not installed') | sed 's/^/  /'
+            if [ -x /opt/deploydotnet/dotnet/dotnet ]; then
+              echo ".NET SDK for global.json (build only):"; /opt/deploydotnet/dotnet/dotnet --list-sdks 2>/dev/null | sed 's/^/  /'
+            fi
             for u in postgresql mariadb mssql-server redis-server; do
               if systemctl list-unit-files "$u.service" >/dev/null 2>&1; then printf '%-13s %s\n' "$u:" "$(systemctl is-active "$u" 2>/dev/null || true)"; fi
             done

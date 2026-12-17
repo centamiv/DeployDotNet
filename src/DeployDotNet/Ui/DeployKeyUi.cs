@@ -1,3 +1,4 @@
+using DeployDotNet.Infrastructure;
 using DeployDotNet.Models;
 using DeployDotNet.Services;
 using Spectre.Console;
@@ -72,10 +73,51 @@ public static class DeployKeyUi
                 return true;
             }
 
+            if (ParseBranchCheck(result) is { } branches)
+            {
+                ReportMissingBranch(site, branches);
+                // An existing site keeps its branch: the key itself works, the branch is changed elsewhere.
+                if (replacement) return true;
+                if (branches.Length == 0) continue;
+
+                const string checkAgain = "Keep this branch and check again";
+                var pick = Choose("Branch to deploy", [.. branches, checkAgain, Cancel]);
+                if (pick == Cancel) return false;
+                if (pick == checkAgain) continue;
+                site.Branch = pick;
+                AnsiConsole.MarkupLine($"[green]✔ Branch set to {Markup.Escape(pick)}.[/]");
+                return true;
+            }
+
             var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(l => !l.StartsWith("==>", StringComparison.Ordinal)).TakeLast(4);
             foreach (var l in lines) AnsiConsole.MarkupLine($"[grey]{Markup.Escape(l)}[/]");
             AnsiConsole.MarkupLine("[yellow]No access yet. Check that you added the key to the right repository (not to your account) and try again: GitHub sometimes takes a few seconds.[/]");
         }
+    }
+
+    /// <summary>
+    /// When the access test failed only because the branch is missing, returns the repository's branches
+    /// (possibly none); returns null when the key itself was refused.
+    /// </summary>
+    public static string[]? ParseBranchCheck(CommandResult result)
+    {
+        if (result.Success || !result.Output.Contains("DD_KEY_OK=1", StringComparison.Ordinal)) return null;
+        var line = result.Output.Split('\n').Select(l => l.Trim())
+            .FirstOrDefault(l => l.StartsWith("DD_BRANCHES=", StringComparison.Ordinal));
+        return (line?["DD_BRANCHES=".Length..] ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>Explains that the key works and what is wrong with the branch.</summary>
+    public static void ReportMissingBranch(SiteDefinition site, string[] branches)
+    {
+        AnsiConsole.MarkupLine("[green]✔ The deploy key can access the repository.[/]");
+        if (branches.Length == 0)
+        {
+            AnsiConsole.MarkupLine("[yellow]But the repository has no branches yet: push your code to GitHub, then check again.[/]");
+            return;
+        }
+        AnsiConsole.MarkupLine($"[yellow]But the branch [bold]{Markup.Escape(site.Branch)}[/] does not exist in the repository.[/]");
+        AnsiConsole.MarkupLine($"[grey]Branches found: {Markup.Escape(string.Join(", ", branches))}[/]");
     }
 }

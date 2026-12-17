@@ -38,9 +38,19 @@ case "$ACTION" in
     [ -f "$KEY" ] || die "Deploy key not found: $KEY"
     log "Checking access to ${REPO_URL} (branch ${BRANCH}) with the deploy key"
     out="$(as_login_user env GIT_SSH_COMMAND="$(ssh_command "$KEY") -o BatchMode=yes" \
-      git ls-remote --heads "$REPO_URL" "refs/heads/$BRANCH" 2>&1)" || { echo "$out"; die "Repository access denied with this key."; }
-    [ -n "$out" ] || die "Access works, but the branch ${BRANCH} does not exist in the repository."
-    echo "Accesso OK: $out"
+      git ls-remote --heads "$REPO_URL" 2>&1)" || { echo "$out"; die "Repository access denied with this key."; }
+    branches="$(printf '%s\n' "$out" | awk '$2 ~ /^refs\/heads\// { sub(/^refs\/heads\//, "", $2); printf "%s ", $2 }')"
+    case " $branches " in
+      *" $BRANCH "*) log "Access OK: branch ${BRANCH} found" ;;
+      *)
+        # The key works: only the branch is wrong. The UI reads these markers to offer the real branches.
+        echo "DD_KEY_OK=1"
+        echo "DD_BRANCHES=${branches% }"
+        if [ -z "$branches" ]; then warn "Access works, but the repository has no branches yet: push your code first."
+        else warn "Access works, but the branch ${BRANCH} does not exist in the repository."; fi
+        exit 3
+        ;;
+    esac
     ;;
 
   activate)

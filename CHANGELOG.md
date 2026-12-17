@@ -4,6 +4,20 @@ All notable changes to DeployDotNet are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-17
+
+### Added
+
+- When a repository's `global.json` asks for a .NET SDK the server lacks (apt only ships the 1xx
+  feature band), the build installs it with Microsoft's `dotnet-install.sh` in `/opt/deploydotnet/dotnet`
+  and uses it for builds only. *Server status* lists these SDKs.
+
+### Fixed
+
+- Deploy key check: when the key works but the branch does not exist, the tool no longer says "No access
+  yet". It lists the repository's branches and, while creating a site, lets you pick one.
+- Leftover Italian messages in the deploy key check and in site removal.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added
@@ -99,6 +113,7 @@ First public version.
 - Editable **site settings**: `.csproj` project, .NET channel, environment, health check, branch.
 - **Automatic GitHub releases** for Windows x64 and macOS Apple Silicon.
 
+[1.3.1]: https://github.com/centamiv/DeployDotNet/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/centamiv/DeployDotNet/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/centamiv/DeployDotNet/compare/v1.0.0...v1.1.0

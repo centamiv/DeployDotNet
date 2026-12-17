@@ -24,4 +24,4 @@ rm -f "$LOGIN_HOME/.ssh/deploydotnet/${SITE_NAME}_ed25519"{,.pub,.new,.new.pub}
 if id "$SITE_USER" >/dev/null 2>&1; then
   userdel "$SITE_USER" || warn "userdel failed"
 fi
-log "Sito ${SITE_NAME} rimosso"
+log "Site ${SITE_NAME} removed"
