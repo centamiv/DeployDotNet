@@ -4,6 +4,15 @@ All notable changes to DeployDotNet are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-17
+
+### Added
+
+- **Persistent folders** per site (e.g. `App_Data`, `wwwroot/uploads`), set when adding the site or in
+  *Settings*: at every deploy they become links to `/var/www/<site>/shared`, so the app can write there and
+  the data survives deploys. The first time, the published content of the folder is copied there. They are
+  included in site exports.
+
 ## [1.3.1] - 2026-12-17
 
 ### Added
@@ -113,6 +122,7 @@ First public version.
 - Editable **site settings**: `.csproj` project, .NET channel, environment, health check, branch.
 - **Automatic GitHub releases** for Windows x64 and macOS Apple Silicon.
 
+[1.4.0]: https://github.com/centamiv/DeployDotNet/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/centamiv/DeployDotNet/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/centamiv/DeployDotNet/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...v1.2.0

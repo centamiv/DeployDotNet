@@ -247,7 +247,7 @@ If something goes wrong (e.g. a wrong `.csproj` path), the site stays registered
 | Restart service | `systemctl restart` |
 | Status and logs | `systemctl status` and the last lines of `journalctl` |
 | Environment variables / secrets | adds, changes and removes variables; saves and restarts |
-| Settings | `.csproj` project (chosen from those in the repository), .NET channel, `ASPNETCORE_ENVIRONMENT`, health check path, number of releases to keep |
+| Settings | `.csproj` project (chosen from those in the repository), .NET channel, `ASPNETCORE_ENVIRONMENT`, persistent folders, health check path, number of releases to keep |
 | Domains | adds, changes or removes the site's domains: rewrites nginx and, if the site already has a certificate, checks DNS and renews it for the new domains |
 | Change branch | changes the branch to deploy from |
 | GitHub deploy key | shows the site's public key, verifies access to the repository, regenerates it (see [Deploy keys](#deploy-keys)) |
@@ -356,11 +356,18 @@ Things to watch out for:
 
 - **Don't pin Kestrel's ports** in `appsettings.json` (`Kestrel:Endpoints` section) or with `UseUrls`
   in code: they would override `ASPNETCORE_URLS` and nginx would not find the app.
-- **Writable files**: the app's files are read-only for the service (protection in case of compromise).
-  Uploads, SQLite databases and caches go in `DEPLOY_SHARED_PATH`:
-  ```csharp
-  var dataDir = Environment.GetEnvironmentVariable("DEPLOY_SHARED_PATH") ?? builder.Environment.ContentRootPath;
-  ```
+- **Writable files**: the app's files are read-only for the service (protection in case of compromise),
+  and every deploy creates a new release folder. Two ways to keep uploads, SQLite databases and caches:
+  - **Persistent folders** (no code changes): list the folders the app writes to, relative to the app
+    (e.g. `App_Data`, `wwwroot/uploads`), when adding the site or in **Settings**. At every deploy each one
+    becomes a link to the same folder in `/var/www/<site>/shared`, writable by the service. The first time,
+    whatever the publish put in that folder (e.g. a seed database) is copied into `shared/`; after that
+    `shared/` is kept as is and the published copy is ignored. Removing a folder from the list leaves its
+    data in `shared/`. Changes take effect with the next deploy.
+  - **`DEPLOY_SHARED_PATH`** in code:
+    ```csharp
+    var dataDir = Environment.GetEnvironmentVariable("DEPLOY_SHARED_PATH") ?? builder.Environment.ContentRootPath;
+    ```
 - **Data Protection keys** (authentication cookies, antiforgery): they are saved automatically in the
   service's HOME (`/var/lib/deploydotnet/<site>`) and survive deploys and restarts. No configuration needed.
 - **Database**: the connection string arrives as `ConnectionStrings:DefaultConnection`:
@@ -484,7 +491,7 @@ later on the same server (for example after removing them) or on another server.
 
 | In the file | Not in the file |
 | --- | --- |
-| name, domains, repository and branch, project, .NET channel, environment, health check, releases to keep | database data (move it with a dump) |
+| name, domains, repository and branch, project, .NET channel, environment, persistent folders, health check, releases to keep | database data (move it with a dump), content of persistent folders (copy `/var/www/<site>/shared`) |
 | database used with its name and user, use of Redis | passwords and connection strings of the database and Redis: they are recreated |
 | HTTPS and Let's Encrypt email | deploy keys: each server generates new ones |
 | environment variables and secrets, if you choose to include them | internal port, releases, certificates |
@@ -528,7 +535,7 @@ not delete it when removing the site), with a new password; on another server it
 | Sources (owned by the SSH user) | `/var/www/<site>/src` |
 | Releases (root:dd-<site>, read-only) | `/var/www/<site>/releases/<date>-<commit>` |
 | Active release | `/var/www/<site>/current` → link to a release |
-| Data the app can write | `/var/www/<site>/shared` |
+| Data the app can write (persistent folders included) | `/var/www/<site>/shared` |
 | Service HOME (Data Protection keys) | `/var/lib/deploydotnet/<site>` |
 | System user | `dd-<site>` (no shell) |
 | Service | `/etc/systemd/system/dd-<site>.service` |
@@ -578,6 +585,7 @@ sudo certbot certificates
 | `The deploy key can access the repository. But the branch X does not exist` | The key is fine: the branch name is wrong (often `master` instead of `main`). While creating the site the tool lists the branches and lets you pick one; for an existing site use **Change branch**. |
 | `A compatible .NET SDK was not found` / `The installed SDK still does not match global.json` | The repository's `global.json` asks for an SDK that cannot be installed (e.g. a version that was never released). Fix the version, or add `"rollForward": "latestFeature"` with a lower version such as `10.0.100`. |
 | `Permission denied (publickey)` / `Repository access denied` | The deploy key is not among the repository's keys: check in **GitHub deploy key** that the fingerprint matches the one on GitHub and that the key was added to the right repository (not to your account). |
+| `Read-only file system : '/var/www/<site>/releases/.../App_Data'` (or another folder) | The app writes inside its own folder. Add that folder to **Settings → Persistent folders** and deploy again. |
 | `Project not found: ...` | The `.csproj` path is wrong. The message lists those in the repository. Fix it from **Settings** and run **Deploy**. |
 | `No X SDK installed` / `dotnet-sdk-X is not available` | Run **Provisioning** again selecting that channel. |
 | `Health check failed` | The app does not start or does not answer within 30 seconds. The log lines shown give the reason (exception at startup, missing connection string, port pinned in `appsettings.json`...). The previous release stays active. |
@@ -635,8 +643,8 @@ Before tagging, update [`CHANGELOG.md`](CHANGELOG.md) and `<Version>` in
 [`DeployDotNet.csproj`](src/DeployDotNet/DeployDotNet.csproj) (the version of local builds), commit and push, then:
 
 ```bash
-git tag v1.3.1
-git push origin v1.3.1
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 The workflow:
@@ -647,5 +655,5 @@ The workflow:
    executable and this README, plus `SHA256SUMS.txt`;
 4. publishes a GitHub Release with notes generated from the commits.
 
-Tags with a suffix (e.g. `v1.4.0-beta.1`) become *pre-releases*. From the *Actions* tab → *Release* →
+Tags with a suffix (e.g. `v1.5.0-beta.1`) become *pre-releases*. From the *Actions* tab → *Release* →
 *Run workflow* you can produce the zips as artifacts without creating a release (version `0.0.0-ci.<number>`).

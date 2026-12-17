@@ -1,4 +1,4 @@
-# Variables: SITE_ROOT SITE_USER BRANCH PROJECT_PATH DOTNET_CHANNEL
+# Variables: SITE_ROOT SITE_USER BRANCH PROJECT_PATH DOTNET_CHANNEL PERSISTENT_FOLDERS
 # Prints DD_RELEASE=<id> and DD_ENTRY=<dll> on success.
 
 SRC="$SITE_ROOT/src"
@@ -83,6 +83,35 @@ fi
 log "Staging release ${RELEASE}"
 TARGET="$SITE_ROOT/releases/$RELEASE"
 mv "$BUILD_DIR" "$TARGET"
+
+# Persistent folders: the release is read-only, so each one becomes a link to the same folder in
+# shared/, which the service may write and which survives deploys. The first time, whatever the
+# publish produced there (seed files) is copied into shared/; after that shared/ wins.
+SHARED="$SITE_ROOT/shared"
+for folder in ${PERSISTENT_FOLDERS:-}; do
+  case "/$folder/" in */../*|*/./*|//*) die "Invalid persistent folder: $folder" ;; esac
+  dest="$SHARED/$folder"
+  link="$TARGET/$folder"
+  if [ ! -d "$dest" ]; then
+    mkdir -p "$dest"
+    if [ -d "$link" ] && [ ! -L "$link" ]; then
+      cp -a "$link/." "$dest/"
+      log "Persistent folder ${folder}: created in shared/ with the published content"
+    else
+      log "Persistent folder ${folder}: created in shared/"
+    fi
+    # Every level created under shared/ belongs to the app user.
+    rel="$folder"
+    while [ -n "$rel" ] && [ "$rel" != "." ]; do
+      chown "$SITE_USER":"$SITE_USER" "$SHARED/$rel"; chmod 0750 "$SHARED/$rel"
+      rel="$(dirname "$rel")"
+    done
+    chown -R "$SITE_USER":"$SITE_USER" "$dest"
+  fi
+  rm -rf "$link"
+  mkdir -p "$(dirname "$link")"
+  ln -s "$dest" "$link"
+done
 # App files: owned by root, readable (not writable) by the app user.
 chown -R root:"$SITE_USER" "$TARGET"
 find "$TARGET" -type d -exec chmod 0750 {} +

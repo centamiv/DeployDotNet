@@ -38,6 +38,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
             error: "Relative path of a .csproj file (e.g. src/Web/Web.csproj)");
         var channel = Choose(".NET SDK", ServerProvisioner.SupportedChannels);
         var environment = Ask("ASPNETCORE_ENVIRONMENT:", "Production");
+        var persistent = AskPersistentFolders([]);
 
         var (db, useRedis) = await ChooseServicesAsync();
         string? dbName = null, dbUser = null;
@@ -69,6 +70,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
             ProjectPath = project,
             DotnetChannel = channel,
             AspNetCoreEnvironment = environment,
+            PersistentFolders = persistent,
             Database = db,
             DatabaseName = dbName,
             DatabaseUser = dbUser,
@@ -147,6 +149,27 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(d => d.ToLowerInvariant()).Distinct().ToList();
 
+    /// <summary>Asks for the folders the app writes to. Empty keeps the current list; "-" clears it.</summary>
+    internal static List<string> AskPersistentFolders(List<string> current)
+    {
+        AnsiConsole.MarkupLine("[grey]Folders the app writes to (e.g. App_Data for SQLite, wwwroot/uploads), relative to the app. " +
+                               "Releases are read-only: these are kept in the shared folder and survive deploys.[/]");
+        var prompt = new TextPrompt<string>(current.Count == 0
+                ? "Persistent folders (space separated, empty for none):"
+                : $"Persistent folders (space separated, empty to keep [bold]{Markup.Escape(string.Join(" ", current))}[/], - for none):")
+            .AllowEmpty()
+            .Validate(v => v.Trim() is "" or "-" || PersistentFolder.Parse(v) is not null
+                ? ValidationResult.Success()
+                : ValidationResult.Error($"Relative folder names (no '..', no nested duplicates), at most {PersistentFolder.Max}"));
+        var answer = AnsiConsole.Prompt(prompt).Trim();
+        return answer switch
+        {
+            "" => current,
+            "-" => [],
+            _ => PersistentFolder.Parse(answer)!,
+        };
+    }
+
     internal static string Summary(SiteDefinition s) => Markup.Escape($"""
         Name:        {s.Name}
         Domains:     {string.Join(", ", s.Domains)}
@@ -154,6 +177,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         Project:     {s.ProjectPath}
         .NET:        {s.DotnetChannel}   Environment: {s.AspNetCoreEnvironment}
         Port:        127.0.0.1:{s.InternalPort}
+        Persistent:  {(s.PersistentFolders.Count == 0 ? "none" : string.Join(", ", s.PersistentFolders) + $" (in {s.SharedPath})")}
         Database:    {s.Database}{(s.Database == DatabaseKind.None ? "" : $" ({s.DatabaseName} / {s.DatabaseUser})")}
         Redis:       {(s.UseRedis ? "yes" : "no")}
         HTTPS:       {(s.EnableHttps ? "yes" : "no")}

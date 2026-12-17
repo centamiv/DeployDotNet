@@ -166,15 +166,16 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
     private async Task EditSettingsAsync(SiteDefinition site)
     {
         const string project = "Project (.csproj)", channel = ".NET SDK", environment = "ASPNETCORE_ENVIRONMENT",
-            health = "Health check path", keep = "Releases to keep";
+            health = "Health check path", keep = "Releases to keep", persistent = "Persistent folders";
 
-        var choice = Choose("Setting to change", new[] { project, channel, environment, health, keep, Back }, c => c switch
+        var choice = Choose("Setting to change", new[] { project, channel, environment, persistent, health, keep, Back }, c => c switch
         {
             project => $"{c}: {site.ProjectPath}",
             channel => $"{c}: {site.DotnetChannel}",
             environment => $"{c}: {site.AspNetCoreEnvironment}",
             health => $"{c}: {site.HealthCheckPath}",
             keep => $"{c}: {site.KeepReleases}",
+            persistent => $"{c}: {(site.PersistentFolders.Count == 0 ? "none" : string.Join(", ", site.PersistentFolders))}",
             _ => c,
         });
 
@@ -194,6 +195,17 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
             case environment:
                 site.AspNetCoreEnvironment = Ask("ASPNETCORE_ENVIRONMENT:", site.AspNetCoreEnvironment);
                 needsUnit = true;
+                break;
+            case persistent:
+                var folders = AddSiteWizard.AskPersistentFolders(site.PersistentFolders);
+                if (folders.SequenceEqual(site.PersistentFolders)) { AnsiConsole.MarkupLine("Nothing changed."); return; }
+                var removed = site.PersistentFolders.Except(folders).ToList();
+                site.PersistentFolders = folders;
+                if (removed.Count > 0)
+                    AnsiConsole.MarkupLine($"[yellow]No longer persistent: {Markup.Escape(string.Join(", ", removed))}. " +
+                                           $"Their content stays in {Markup.Escape(site.SharedPath)} until you delete it.[/]");
+                AnsiConsole.MarkupLine("[grey]Takes effect with the next deploy.[/]");
+                needsDeploy = true;
                 break;
             case health:
                 site.HealthCheckPath = Ask("Health check path (e.g. / or /health):", site.HealthCheckPath,

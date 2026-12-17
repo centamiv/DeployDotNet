@@ -28,6 +28,12 @@ public sealed class SiteDefinition
     public string HealthCheckPath { get; set; } = "/";
     public int KeepReleases { get; set; } = 5;
 
+    /// <summary>
+    /// Folders, relative to the published app, that the app writes to (e.g. App_Data). Each release links
+    /// them to the same folder under <see cref="SharedPath"/>, so their content survives deploys.
+    /// </summary>
+    public List<string> PersistentFolders { get; set; } = [];
+
     public DatabaseKind Database { get; set; } = DatabaseKind.None;
     public string? DatabaseName { get; set; }
     public string? DatabaseUser { get; set; }
@@ -59,6 +65,31 @@ public sealed class SiteDefinition
     [JsonIgnore] public string NginxEnabledPath => $"/etc/nginx/sites-enabled/{Name}.conf";
     [JsonIgnore] public string ManifestPath => $"{RemotePaths.SitesDir}/{Name}.json";
     [JsonIgnore] public string PrimaryDomain => Domains.FirstOrDefault() ?? "_";
+}
+
+public static partial class PersistentFolder
+{
+    public const int Max = 10;
+
+    /// <summary>A relative path made of plain names: no leading '/', no '.' or '..' segments.</summary>
+    public static bool IsValid(string folder) =>
+        folder.Length <= 100 && PathRegex().IsMatch(folder) &&
+        folder.Split('/').All(part => part is not ("." or ".."));
+
+    /// <summary>Parses a space/comma separated list; null if any entry is invalid.</summary>
+    public static List<string>? Parse(string input)
+    {
+        var list = input.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(f => f.Trim('/')).Where(f => f.Length > 0).Distinct().ToList();
+        return list.Count <= Max && list.All(IsValid) && !Overlap(list) ? list : null;
+    }
+
+    /// <summary>True if one folder contains another (App_Data and App_Data/db): they would clash.</summary>
+    public static bool Overlap(IReadOnlyList<string> list) =>
+        list.Any(a => list.Any(b => a != b && b.StartsWith(a + "/", StringComparison.Ordinal)));
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")]
+    private static partial System.Text.RegularExpressions.Regex PathRegex();
 }
 
 public static class RemotePaths

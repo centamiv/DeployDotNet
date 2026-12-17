@@ -91,6 +91,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             ["BRANCH"] = site.Branch,
             ["PROJECT_PATH"] = site.ProjectPath,
             ["DOTNET_CHANNEL"] = site.DotnetChannel,
+            ["PERSISTENT_FOLDERS"] = string.Join(' ', site.PersistentFolders),
         });
 
         var release = ReadMarker(build.Output, "DD_RELEASE") ?? throw new InvalidOperationException("The build script did not report the release.");
