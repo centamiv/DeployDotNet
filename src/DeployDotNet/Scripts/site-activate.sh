@@ -35,7 +35,7 @@ if ! healthy; then
   fi
   if [ "${DISCARD_ON_FAILURE:-0}" = "1" ] && [ "$(readlink "$SITE_ROOT/current")" != "$TARGET" ]; then
     rm -rf -- "${SITE_ROOT:?}/$TARGET"
-    echo "Release ${RELEASE} scartata"
+    echo "Release ${RELEASE} discarded"
   fi
   die "Deploy of ${RELEASE} failed"
 fi

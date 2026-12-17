@@ -11,7 +11,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
     <!-- Keep in step with CHANGELOG.md. The release workflow overrides it with -p:Version=<tag>. -->
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Product>DeployDotNet</Product>
     <Description>Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu VPSs (nginx + systemd)</Description>
   </PropertyGroup>

@@ -130,7 +130,7 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
             {
                 case Action.Back: return;
                 case Action.Deploy:
-                    await UiHelpers.RunAsync($"Deploy {site.Name}", () => manager.DeployAsync(site));
+                    await DeployAsync(site);
                     break;
                 case Action.Rollback: await RollbackAsync(site); break;
                 case Action.Restart:
@@ -146,7 +146,7 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
                     site.Branch = Ask("New branch:", site.Branch);
                     await registry.SaveAsync(site);
                     if (AnsiConsole.Confirm("Deploy now?"))
-                        await UiHelpers.RunAsync($"Deploy {site.Name}", () => manager.DeployAsync(site));
+                        await DeployAsync(site);
                     break;
                 case Action.DeployKey: await DeployKeyAsync(site); break;
                 case Action.Export: await ExportSitesUi.RunAsync(manager, [site], manager.Host, site.Name); break;
@@ -231,8 +231,31 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, s
         }
         if (needsDeploy && AnsiConsole.Confirm("Deploy now?"))
         {
-            await UiHelpers.RunAsync($"Deploy {site.Name}", () => manager.DeployAsync(site));
+            await DeployAsync(site);
         }
+    }
+
+    /// <summary>
+    /// Deploys; if the app failed because it writes inside its release folder, offers to make that folder
+    /// persistent and deploy again.
+    /// </summary>
+    private async Task DeployAsync(SiteDefinition site)
+    {
+        string? failure = null;
+        var ok = await UiHelpers.RunAsync($"Deploy {site.Name}", async () =>
+        {
+            try { await manager.DeployAsync(site); }
+            catch (RemoteCommandException ex) { failure = ex.Result.Output; throw; }
+        });
+        if (ok || failure is null || PersistentFolderHint.Detect(failure) is not { } folder) return;
+
+        var folders = site.PersistentFolders.Append(folder).Distinct().ToList();
+        if (site.PersistentFolders.Contains(folder) || folders.Count > PersistentFolder.Max || PersistentFolder.Overlap(folders)) return;
+        if (!AnsiConsole.Confirm($"Make {Markup.Escape(folder)} a persistent folder and deploy again?", true)) return;
+
+        site.PersistentFolders = folders;
+        await registry.SaveAsync(site);
+        await UiHelpers.RunAsync($"Deploy {site.Name}", () => manager.DeployAsync(site));
     }
 
     /// <summary>Lets the user pick a .csproj found in the repository, or type a path.</summary>

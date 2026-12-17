@@ -53,6 +53,9 @@ public static class UiHelpers
         catch (RemoteCommandException ex)
         {
             AnsiConsole.MarkupLine($"[red]✘ {Markup.Escape(ex.Message)}[/]");
+            if (PersistentFolderHint.Detect(ex.Result.Output) is { } folder)
+                AnsiConsole.MarkupLine($"[yellow]The app writes to {Markup.Escape(folder)} inside its release folder, which is read-only. " +
+                                       $"Add {Markup.Escape(folder)} in Manage site → Settings → Persistent folders, then deploy again.[/]");
             return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Renci.SshNet.Common.SshException)

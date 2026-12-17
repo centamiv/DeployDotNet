@@ -4,6 +4,17 @@ All notable changes to DeployDotNet are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-17
+
+### Added
+
+- When a deploy fails because the app writes inside its read-only release folder ("Read-only file system"),
+  the tool names the folder to make persistent; from the site menu it offers to add it and deploy again.
+
+### Fixed
+
+- A leftover Italian message when a failed release is discarded.
+
 ## [1.4.0] - 2026-12-17
 
 ### Added
@@ -122,6 +133,7 @@ First public version.
 - Editable **site settings**: `.csproj` project, .NET channel, environment, health check, branch.
 - **Automatic GitHub releases** for Windows x64 and macOS Apple Silicon.
 
+[1.4.1]: https://github.com/centamiv/DeployDotNet/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/centamiv/DeployDotNet/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/centamiv/DeployDotNet/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/centamiv/DeployDotNet/compare/v1.2.0...v1.3.0

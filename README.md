@@ -585,7 +585,7 @@ sudo certbot certificates
 | `The deploy key can access the repository. But the branch X does not exist` | The key is fine: the branch name is wrong (often `master` instead of `main`). While creating the site the tool lists the branches and lets you pick one; for an existing site use **Change branch**. |
 | `A compatible .NET SDK was not found` / `The installed SDK still does not match global.json` | The repository's `global.json` asks for an SDK that cannot be installed (e.g. a version that was never released). Fix the version, or add `"rollForward": "latestFeature"` with a lower version such as `10.0.100`. |
 | `Permission denied (publickey)` / `Repository access denied` | The deploy key is not among the repository's keys: check in **GitHub deploy key** that the fingerprint matches the one on GitHub and that the key was added to the right repository (not to your account). |
-| `Read-only file system : '/var/www/<site>/releases/.../App_Data'` (or another folder) | The app writes inside its own folder. Add that folder to **Settings → Persistent folders** and deploy again. |
+| `Read-only file system : '/var/www/<site>/releases/.../App_Data'` (or another folder) | The app writes inside its own folder. The tool names the folder and, from the site menu, offers to make it persistent and deploy again; otherwise add it in **Settings → Persistent folders**. |
 | `Project not found: ...` | The `.csproj` path is wrong. The message lists those in the repository. Fix it from **Settings** and run **Deploy**. |
 | `No X SDK installed` / `dotnet-sdk-X is not available` | Run **Provisioning** again selecting that channel. |
 | `Health check failed` | The app does not start or does not answer within 30 seconds. The log lines shown give the reason (exception at startup, missing connection string, port pinned in `appsettings.json`...). The previous release stays active. |
@@ -643,8 +643,8 @@ Before tagging, update [`CHANGELOG.md`](CHANGELOG.md) and `<Version>` in
 [`DeployDotNet.csproj`](src/DeployDotNet/DeployDotNet.csproj) (the version of local builds), commit and push, then:
 
 ```bash
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.4.1
+git push origin v1.4.1
 ```
 
 The workflow:
