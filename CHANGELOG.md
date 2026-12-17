@@ -4,6 +4,20 @@ Tutte le modifiche rilevanti di DeployDotNet sono elencate qui.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto usa il
 [Semantic Versioning](https://semver.org/lang/it/).
 
+## [Non rilasciato]
+
+### Aggiunto
+
+- **Deploy key per sito**: per i repository SSH il tool genera sul server una chiave ed25519 dedicata a
+  ogni sito (GitHub accetta ogni chiave pubblica su un solo repository).
+  - Nella creazione del sito la mostra, con il link alla pagina *Deploy keys* del repository, e
+    verifica l'accesso prima di clonare.
+  - Nel menu del sito la nuova voce **Deploy key GitHub** mostra chiave e impronta, verifica l'accesso
+    e rigenera la chiave, attivandola solo dopo la verifica.
+  - Migra i siti esistenti, che usano la chiave generale del server.
+  - La chiave viene eliminata con il sito.
+- URL dei repository nel formato `ssh://`.
+
 ## [1.1.0] - 2026-12-14
 
 ### Aggiunto
@@ -63,5 +77,6 @@ Prima versione pubblica.
 - **Impostazioni del sito** modificabili: progetto `.csproj`, canale .NET, ambiente, health check, branch.
 - **Release automatiche su GitHub** per Windows x64 e macOS Apple Silicon.
 
+[Non rilasciato]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/centamiv/DeployDotNet/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/centamiv/DeployDotNet/releases/tag/v1.0.0

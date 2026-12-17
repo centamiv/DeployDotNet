@@ -23,8 +23,9 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
             .Pipe(ParseDomains);
 
         var repo = Ask("Repository Git (es. git@github.com:org/repo.git):",
-            validate: v => v.StartsWith("git@", StringComparison.Ordinal) || v.StartsWith("https://", StringComparison.Ordinal),
-            error: "URL SSH (git@...) o HTTPS");
+            validate: v => v.StartsWith("git@", StringComparison.Ordinal) || v.StartsWith("ssh://", StringComparison.Ordinal)
+                           || v.StartsWith("https://", StringComparison.Ordinal),
+            error: "URL SSH (git@... o ssh://...) o HTTPS");
         var branch = Ask("Branch:", "main");
         var project = Ask("Percorso del .csproj nel repo (es. src/Web/Web.csproj):",
             validate: IsValidProjectPath,
@@ -75,6 +76,19 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         if (!AnsiConsole.Confirm("Creo il sito?")) return;
 
         var manager = new SiteManager(host, registry);
+        if (SiteManager.NeedsDeployKey(site))
+        {
+            // The server clones with a key of its own for this site: it must be on GitHub first.
+            DeployKeyInfo? key = null;
+            if (!await UiHelpers.RunAsync("Deploy key GitHub", async () => key = await manager.EnsureDeployKeyAsync(site)))
+                return;
+            if (!await DeployKeyUi.AuthorizeAsync(manager, site, key!, host.Profile.Name))
+            {
+                await manager.DiscardDeployKeyAsync(site);
+                AnsiConsole.MarkupLine("[yellow]Creazione annullata: la deploy key è stata eliminata dal server. Se l'avevi già aggiunta su GitHub, rimuovila da lì.[/]");
+                return;
+            }
+        }
         await UiHelpers.RunAsync($"Creazione {site.Name}", () => manager.CreateAsync(site));
     }
 
@@ -144,6 +158,7 @@ public sealed class AddSiteWizard(RemoteHost host, SiteRegistry registry)
         Database:    {s.Database}{(s.Database == DatabaseKind.None ? "" : $" ({s.DatabaseName} / {s.DatabaseUser})")}
         Redis:       {(s.UseRedis ? "sì" : "no")}
         HTTPS:       {(s.EnableHttps ? "sì" : "no")}
+        Deploy key:  {(SiteManager.NeedsDeployKey(s) ? "sì, generata per questo sito (da aggiungere su GitHub)" : "no (repository HTTPS)")}
         Percorsi:    {s.Root}, servizio {s.ServiceName}
         """);
 }

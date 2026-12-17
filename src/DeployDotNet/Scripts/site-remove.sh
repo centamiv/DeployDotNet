@@ -18,6 +18,8 @@ log "Rimozione file"
 case "$SITE_ROOT" in /var/www/?*) rm -rf -- "$SITE_ROOT" ;; *) die "Percorso inatteso: $SITE_ROOT" ;; esac
 case "$SITE_HOME" in /var/lib/deploydotnet/?*) rm -rf -- "$SITE_HOME" ;; *) die "Percorso inatteso: $SITE_HOME" ;; esac
 rm -f "$ENV_FILE" "$MANIFEST"
+LOGIN_HOME="$(getent passwd "$LOGIN_USER" | cut -d: -f6)"
+rm -f "$LOGIN_HOME/.ssh/deploydotnet/${SITE_NAME}_ed25519"{,.pub,.new,.new.pub}
 
 if id "$SITE_USER" >/dev/null 2>&1; then
   userdel "$SITE_USER" || warn "userdel fallito"

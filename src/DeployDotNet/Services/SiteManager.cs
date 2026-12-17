@@ -269,6 +269,71 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     public Task WriteEnvAsync(SiteDefinition site, IReadOnlyDictionary<string, string> values, CancellationToken ct = default) =>
         host.WriteFileAsync(site.EnvFilePath, EnvFile.Serialize(values), "0600", "root:root", ct);
 
+    // ----------------------------------------------------------- deploy key
+
+    /// <summary>SSH repository URLs need a key; public HTTPS repositories do not.</summary>
+    public static bool NeedsDeployKey(SiteDefinition site) =>
+        site.RepositoryUrl.StartsWith("git@", StringComparison.Ordinal) ||
+        site.RepositoryUrl.StartsWith("ssh://", StringComparison.Ordinal);
+
+    /// <summary>GitHub page where the deploy key is added, or null for other hosts.</summary>
+    public static string? GitHubDeployKeysUrl(SiteDefinition site)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(site.RepositoryUrl,
+            @"^(?:git@github\.com:|ssh://git@github\.com/)([^/]+)/([^/]+?)(?:\.git)?/?$");
+        return m.Success ? $"https://github.com/{m.Groups[1].Value}/{m.Groups[2].Value}/settings/keys/new" : null;
+    }
+
+    /// <summary>Creates the site's key (or the replacement key while rotating) if missing.</summary>
+    public async Task<DeployKeyInfo> EnsureDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default)
+    {
+        var r = await RunDeployKeyAsync(site, "ensure", replacement, ct);
+        if (!r.Success) throw new RemoteCommandException("Generazione della deploy key fallita", r);
+        return ParseDeployKey(r.Output);
+    }
+
+    public async Task<DeployKeyInfo> GetDeployKeyAsync(SiteDefinition site, CancellationToken ct = default)
+    {
+        var r = await RunDeployKeyAsync(site, "show", false, ct);
+        if (!r.Success) throw new RemoteCommandException("Lettura della deploy key fallita", r);
+        return ParseDeployKey(r.Output);
+    }
+
+    /// <summary>Checks that the key can read the repository and the branch exists. Never throws on denial.</summary>
+    public async Task<CommandResult> TestDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default) =>
+        await RunDeployKeyAsync(site, "test", replacement, ct);
+
+    /// <summary>Makes the key the one git uses for the site (renaming a replacement key into place).</summary>
+    public async Task ActivateDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default)
+    {
+        var r = await RunDeployKeyAsync(site, "activate", replacement, ct);
+        if (!r.Success) throw new RemoteCommandException("Attivazione della deploy key fallita", r);
+    }
+
+    /// <summary>Deletes a key that was never activated (wizard cancelled, rotation abandoned).</summary>
+    public async Task DiscardDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default) =>
+        await RunDeployKeyAsync(site, "discard", replacement, ct);
+
+    private Task<CommandResult> RunDeployKeyAsync(SiteDefinition site, string action, bool replacement, CancellationToken ct) =>
+        host.RunScriptAsync(ScriptLibrary.Render("site-deploykey.sh", new Dictionary<string, string?>
+        {
+            ["ACTION"] = action,
+            ["SITE_NAME"] = site.Name,
+            ["SITE_ROOT"] = site.Root,
+            ["REPO_URL"] = site.RepositoryUrl,
+            ["BRANCH"] = site.Branch,
+            ["KEY_NAME"] = site.Name + "_ed25519" + (replacement ? ".new" : ""),
+        }), stream: false, ct: ct);
+
+    private static DeployKeyInfo ParseDeployKey(string output)
+    {
+        var active = ReadMarker(output, "DD_ACTIVE");
+        return new DeployKeyInfo(
+            ReadMarker(output, "DD_PUBKEY"),
+            ReadMarker(output, "DD_FINGERPRINT"),
+            active is { Length: > 0 } && active.Contains("/.ssh/deploydotnet/", StringComparison.Ordinal));
+    }
+
     // --------------------------------------------------------------- remove
 
     public async Task RemoveAsync(SiteDefinition site, bool dropDatabase, bool deleteCertificate, CancellationToken ct = default)
@@ -321,3 +386,9 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
 }
 
 public sealed class DnsNotReadyException(string message) : InvalidOperationException(message);
+
+/// <summary>A site's deploy key as found on the server. <see cref="InUse"/>: git already uses it.</summary>
+public sealed record DeployKeyInfo(string? PublicKey, string? Fingerprint, bool InUse)
+{
+    public bool Exists => PublicKey is not null;
+}

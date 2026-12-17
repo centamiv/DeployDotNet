@@ -80,27 +80,19 @@ con in più un deploy a release con health check e rollback automatico.
 - Ubuntu 22.04 o successivo (testato su Ubuntu 26.04 LTS).
 - Un utente raggiungibile in SSH con la tua chiave e con privilegi `sudo` (con o senza password).
   Sulle immagini cloud di Ubuntu è di solito `ubuntu`, con sudo senza password.
-- Accesso in lettura al repository GitHub dell'applicazione per quell'utente (vedi sotto).
+- Per i repository privati, la possibilità di aggiungere una *deploy key* al repository GitHub (vedi sotto).
 - Porte 22, 80 e 443 raggiungibili. Se il provider ha un firewall esterno, va aperto anche lì.
 
 **Accesso del VPS a GitHub**
 
-Il VPS clona il repository con l'utente SSH, quindi deve avere accesso da solo:
+Il VPS clona e aggiorna il repository da solo:
 
 - **Repository pubblico**: usa l'URL HTTPS (`https://github.com/org/repo.git`), non serve altro.
-- **Repository privato**: crea una *deploy key* (in sola lettura) sul VPS:
-  ```bash
-  ssh ubuntu@IP-DEL-VPS
-  ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N "" -C "deploy@vps"
-  cat ~/.ssh/id_ed25519.pub
-  ```
-  Copia la chiave pubblica in GitHub → repository → *Settings* → *Deploy keys* → *Add deploy key*,
-  senza permesso di scrittura. Poi verifica dal VPS con `ssh -T git@github.com`.
-  Usa l'URL SSH (`git@github.com:org/repo.git`). La host key di GitHub la registra il provisioning.
-
-  GitHub accetta una deploy key per un solo repository. Se ospiti più app private, crea una chiave
-  per repository e usa alias in `~/.ssh/config`, oppure usa una chiave di un account "macchina" con
-  accesso in lettura a tutti i repository.
+- **Repository privato**: usa l'URL SSH (`git@github.com:org/repo.git` oppure
+  `ssh://git@github.com/org/repo.git`). Il tool genera sul server una **deploy key dedicata a ogni sito**
+  e te la mostra durante la creazione: la aggiungi al repository su GitHub e il tool verifica l'accesso
+  prima di proseguire (dettagli in [Deploy key](#deploy-key)). GitHub accetta ogni chiave pubblica su un
+  solo repository, per questo ogni sito ha la sua.
 
 ---
 
@@ -200,7 +192,7 @@ Scegli **Aggiungi sito** e rispondi alle domande:
 | --- | --- | --- |
 | Nome sito | `shop` | 3-30 caratteri, minuscole, cifre e `-`. Diventa utente `dd-shop`, servizio `dd-shop.service`, cartella `/var/www/shop` |
 | Domini | `shop.example.com www.shop.example.com` | separati da spazio o virgola |
-| Repository | `git@github.com:org/shop.git` | SSH o HTTPS |
+| Repository | `git@github.com:org/shop.git` | SSH (`git@…`, `ssh://…`) o HTTPS |
 | Branch | `main` | |
 | Percorso del .csproj | `src/Shop.Web/Shop.Web.csproj` | relativo alla radice del repo, il progetto web da pubblicare |
 | .NET SDK | `10.0` | deve essere installato dal provisioning |
@@ -209,7 +201,10 @@ Scegli **Aggiungi sito** e rispondi alle domande:
 | Redis | sì / no | aggiunge la connection string `ConnectionStrings:Redis`; se Redis non è installato lo installa |
 | HTTPS | sì | richiede email e l'accettazione dei termini di Let's Encrypt |
 
-Dopo il riepilogo e la conferma il tool:
+Dopo il riepilogo e la conferma, se il repository è SSH il tool genera la deploy key del sito, la
+mostra con il link alla pagina *Deploy keys* del repository e aspetta che tu la aggiunga: con
+**verifica l'accesso** controlla che il server legga il repository e che il branch esista. Se annulli, la
+chiave viene eliminata e il sito non viene creato. Poi il tool:
 1. crea database e utente con una password casuale e salva la connection string tra i segreti
    (e, se richiesto, quella di Redis);
 2. crea l'utente di sistema e le cartelle e clona il repository;
@@ -250,8 +245,30 @@ Se qualcosa va storto (es. percorso del `.csproj` sbagliato), il sito resta regi
 | Variabili d'ambiente / segreti | aggiunge, modifica, rimuove variabili; salva e riavvia |
 | Impostazioni | progetto `.csproj` (scelto dall'elenco di quelli nel repo), canale .NET, `ASPNETCORE_ENVIRONMENT`, percorso dell'health check, numero di release da conservare |
 | Cambia branch | cambia il branch da cui fare deploy |
+| Deploy key GitHub | mostra la chiave pubblica del sito, verifica l'accesso al repository, la rigenera (vedi [Deploy key](#deploy-key)) |
 | Abilita / rinnova HTTPS | controlla i DNS e chiede il certificato a Let's Encrypt |
 | Rigenera configurazione | riscrive servizio systemd e nginx dai modelli attuali e riavvia (utile dopo un aggiornamento del tool) |
+
+### Deploy key
+
+Ogni sito con un repository SSH ha una propria chiave ed25519, generata sul server:
+
+- si trova in `~/.ssh/deploydotnet/<sito>_ed25519` dell'utente SSH, che è quello che esegue `git`;
+- il clone del sito la usa tramite `core.sshCommand` (con `IdentitiesOnly`), quindi per quel repository
+  non viene provata nessun'altra chiave del server;
+- su GitHub va aggiunta in *Settings → Deploy keys* del repository, **senza** "Allow write access";
+- viene eliminata quando rimuovi il sito (ricordati di toglierla anche da GitHub).
+
+Da **Aggiorna sito → Deploy key GitHub** puoi:
+
+- **vedere la chiave** pubblica e la sua impronta, per ritrovarla su GitHub;
+- **verificare l'accesso** al repository;
+- **rigenerarla**: il tool crea una nuova chiave, te la mostra e la attiva solo dopo aver verificato che
+  funziona. Fino a quel momento il sito continua a usare quella vecchia, che poi puoi rimuovere da GitHub.
+  Se interrompi a metà, i deploy continuano a funzionare.
+
+I siti creati con versioni precedenti usano la chiave SSH generale dell'utente del server. La stessa voce
+di menu propone di generare una chiave dedicata, che sostituisce quella generale solo dopo la verifica.
 
 ---
 
@@ -461,6 +478,7 @@ Il riavvio comporta qualche secondo di indisponibilità: non è un deploy *zero-
 | Servizio | `/etc/systemd/system/dd-<sito>.service` |
 | nginx | `/etc/nginx/sites-available/<sito>.conf` (+ link in `sites-enabled`) |
 | Certificato | `/etc/letsencrypt/live/<sito>/` |
+| Deploy key del sito (dell'utente SSH, 0600) | `~/.ssh/deploydotnet/<sito>_ed25519` |
 | Password amministrative di SQL Server e Redis (root, 0600) | `/etc/deploydotnet/secrets/` |
 
 I file di systemd e nginx sono generati dal tool: le modifiche fatte a mano vengono sovrascritte da
@@ -500,7 +518,7 @@ sudo certbot certificates
 | La connessione viene rifiutata per host key diversa | Il server è stato reinstallato, oppure c'è un problema di sicurezza. Verifica l'impronta dalla console del provider, poi rimuovi e riaggiungi il profilo del server. |
 | `Password change required but no TTY available` | Sulle immagini cloud la password dell'utente può essere scaduta. Entra una volta con `ssh utente@host` da terminale e cambiala. |
 | `Impossibile ottenere i privilegi sudo` | Password sudo sbagliata per tre volte, oppure l'utente non è nel gruppo `sudo`. |
-| `Permission denied (publickey)` durante il clone | Il VPS non ha accesso al repository: vedi [Accesso del VPS a GitHub](#requisiti). |
+| `Permission denied (publickey)` / `Accesso al repository negato` | La deploy key non è tra quelle del repository: controlla in **Deploy key GitHub** che l'impronta corrisponda a quella su GitHub e che sia stata aggiunta al repository giusto (non al tuo account). |
 | `Progetto non trovato: ...` | Il percorso del `.csproj` è sbagliato. Il messaggio elenca quelli presenti nel repo. Correggi da **Impostazioni** e fai **Deploy**. |
 | `Nessun SDK X installato` / `dotnet-sdk-X non disponibile` | Rilancia il **Provisioning** selezionando quel canale. |
 | `Health check fallito` | L'app non parte o non risponde entro 30 secondi. Le righe di log mostrate indicano il motivo (eccezione all'avvio, connection string mancante, porta fissata in `appsettings.json`...). La release precedente resta attiva. |

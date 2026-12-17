@@ -6,9 +6,9 @@ using static DeployDotNet.Ui.UiHelpers;
 
 namespace DeployDotNet.Ui;
 
-public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry)
+public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, string serverName)
 {
-    private enum Action { Deploy, Rollback, Restart, Status, Env, Settings, Branch, Https, RegenerateConfig, Back }
+    private enum Action { Deploy, Rollback, Restart, Status, Env, Settings, Branch, DeployKey, Https, RegenerateConfig, Back }
 
     private static readonly Dictionary<Action, string> Labels = new()
     {
@@ -19,10 +19,88 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry)
         [Action.Env] = "Variabili d'ambiente / segreti",
         [Action.Settings] = "Impostazioni (progetto .csproj, .NET, ambiente, health check)",
         [Action.Branch] = "Cambia branch",
+        [Action.DeployKey] = "Deploy key GitHub (mostra, verifica, rigenera)",
         [Action.Https] = "Abilita / rinnova HTTPS",
         [Action.RegenerateConfig] = "Rigenera configurazione systemd + nginx",
         [Action.Back] = Back,
     };
+
+    private async Task DeployKeyAsync(SiteDefinition site)
+    {
+        Header($"Deploy key — {site.Name}");
+        if (!SiteManager.NeedsDeployKey(site))
+        {
+            AnsiConsole.MarkupLine("Il repository è HTTPS: il server lo scarica senza chiave (repository pubblico).");
+            return;
+        }
+
+        DeployKeyInfo key;
+        try { key = await manager.GetDeployKeyAsync(site); }
+        catch (RemoteCommandException ex) { AnsiConsole.MarkupLine($"[red]✘ {Markup.Escape(ex.Message)}[/]"); return; }
+
+        if (!key.Exists)
+        {
+            AnsiConsole.MarkupLine("Questo sito non ha una deploy key: il server usa la chiave SSH generale dell'utente di login " +
+                                   "(siti creati con versioni precedenti). Con una chiave dedicata il server può leggere solo questo repository.");
+            if (!AnsiConsole.Confirm("Genero una deploy key per questo sito?", true)) return;
+            await RotateAsync(site, replacement: false);
+            return;
+        }
+
+        DeployKeyUi.Show(site, key, serverName);
+        AnsiConsole.MarkupLine(key.InUse
+            ? "[green]In uso: git usa questa chiave per il sito.[/]"
+            : "[yellow]Non ancora in uso: verifica l'accesso per attivarla.[/]");
+
+        const string verify = "Verifica l'accesso al repository";
+        const string regenerate = "Rigenera la chiave (sostituisce quella attuale)";
+        var choice = Choose("Operazione", [verify, regenerate, Back]);
+        if (choice == verify)
+        {
+            var r = await manager.TestDeployKeyAsync(site);
+            if (r.Success)
+            {
+                AnsiConsole.MarkupLine("[green]✔ Accesso riuscito.[/]");
+                if (!key.InUse) await UiHelpers.RunAsync("Attivazione deploy key", () => manager.ActivateDeployKeyAsync(site));
+            }
+            else
+            {
+                foreach (var l in r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(4))
+                    AnsiConsole.MarkupLine($"[grey]{Markup.Escape(l)}[/]");
+                AnsiConsole.MarkupLine("[red]✘ Accesso negato: la chiave non è (più) tra le deploy key del repository.[/]");
+            }
+        }
+        else if (choice == regenerate &&
+                 AnsiConsole.Confirm("Genero una nuova chiave? Quella attuale resta valida finché la nuova non funziona.", false))
+        {
+            await RotateAsync(site, replacement: true, oldFingerprint: key.Fingerprint);
+        }
+    }
+
+    /// <summary>
+    /// New key → shown → verified → activated. Until verified the site keeps fetching as before,
+    /// so abandoning half-way never breaks deploys.
+    /// </summary>
+    private async Task RotateAsync(SiteDefinition site, bool replacement, string? oldFingerprint = null)
+    {
+        DeployKeyInfo? key = null;
+        if (!await UiHelpers.RunAsync("Generazione deploy key", async () => key = await manager.EnsureDeployKeyAsync(site, replacement)))
+            return;
+
+        if (!await DeployKeyUi.AuthorizeAsync(manager, site, key!, serverName, replacement))
+        {
+            await manager.DiscardDeployKeyAsync(site, replacement);
+            AnsiConsole.MarkupLine("[yellow]Annullato: la nuova chiave è stata eliminata, il sito continua a usare quella di prima.[/]");
+            return;
+        }
+
+        if (await UiHelpers.RunAsync("Attivazione deploy key", () => manager.ActivateDeployKeyAsync(site, replacement)))
+        {
+            AnsiConsole.MarkupLine(oldFingerprint is not null
+                ? $"Ora rimuovi da GitHub la vecchia deploy key (impronta [bold]{Markup.Escape(oldFingerprint)}[/]): non serve più."
+                : "Il sito ora usa la propria deploy key.");
+        }
+    }
 
     public async Task RunAsync()
     {
@@ -61,6 +139,7 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry)
                     if (AnsiConsole.Confirm("Eseguo subito il deploy?"))
                         await UiHelpers.RunAsync($"Deploy {site.Name}", () => manager.DeployAsync(site));
                     break;
+                case Action.DeployKey: await DeployKeyAsync(site); break;
                 case Action.Https: await HttpsAsync(site); break;
                 case Action.RegenerateConfig:
                     await UiHelpers.RunAsync("Rigenerazione configurazione", async () =>

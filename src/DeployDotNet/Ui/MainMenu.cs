@@ -41,7 +41,7 @@ public sealed class MainMenu(RemoteHost host)
                 case Action.List: await ListAsync(); break;
                 case Action.Add: await new AddSiteWizard(host, _registry).RunAsync(); break;
                 case Action.Services: await ServicesMenu.RunAsync(); break;
-                case Action.Update: await new UpdateSiteMenu(Sites, _registry).RunAsync(); break;
+                case Action.Update: await new UpdateSiteMenu(Sites, _registry, host.Profile.Name).RunAsync(); break;
                 case Action.Remove: await RemoveAsync(); break;
                 case Action.Provision: await ProvisionAsync(); break;
                 case Action.ServerStatus:

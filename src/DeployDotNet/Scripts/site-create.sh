@@ -15,7 +15,15 @@ install -d -m 0755 -o "$LOGIN_USER" -g "$LOGIN_USER" "$SITE_ROOT/src"
 
 log "Clone di ${REPO_URL} (${BRANCH})"
 if [ ! -d "$SITE_ROOT/src/.git" ]; then
-  as_login_user git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$SITE_ROOT/src"
+  # With a per-site deploy key, the clone records it in core.sshCommand for later fetches.
+  LOGIN_HOME="$(getent passwd "$LOGIN_USER" | cut -d: -f6)"
+  KEY="$LOGIN_HOME/.ssh/deploydotnet/${SITE_NAME}_ed25519"
+  if [ -f "$KEY" ]; then
+    as_login_user git clone -c core.sshCommand="ssh -i $KEY -o IdentitiesOnly=yes" \
+      --branch "$BRANCH" --single-branch "$REPO_URL" "$SITE_ROOT/src"
+  else
+    as_login_user git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$SITE_ROOT/src"
+  fi
 fi
 
 if [ ! -f "$ENV_FILE" ]; then
