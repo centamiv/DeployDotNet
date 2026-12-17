@@ -4,7 +4,7 @@ Tutte le modifiche rilevanti di DeployDotNet sono elencate qui.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto usa il
 [Semantic Versioning](https://semver.org/lang/it/).
 
-## [Non rilasciato]
+## [1.2.0] - 2026-12-17
 
 ### Aggiunto
 
@@ -77,6 +77,6 @@ Prima versione pubblica.
 - **Impostazioni del sito** modificabili: progetto `.csproj`, canale .NET, ambiente, health check, branch.
 - **Release automatiche su GitHub** per Windows x64 e macOS Apple Silicon.
 
-[Non rilasciato]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/centamiv/DeployDotNet/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/centamiv/DeployDotNet/releases/tag/v1.0.0
