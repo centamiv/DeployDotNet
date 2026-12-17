@@ -13,7 +13,7 @@ public sealed class ServerProvisioner(RemoteHost host)
         {
             ["DOTNET_CHANNELS"] = string.Join(' ', dotnetChannels),
         });
-        await RunOrThrow(script, "Provisioning del server fallito", ct);
+        await RunOrThrow(script, "Server provisioning failed", ct);
     }
 
     public async Task<string> StatusAsync(CancellationToken ct = default)
@@ -21,10 +21,10 @@ public sealed class ServerProvisioner(RemoteHost host)
         const string cmd = """
             echo "OS:      $(. /etc/os-release && echo "$PRETTY_NAME")"
             echo "Uptime:  $(uptime -p)"
-            echo "Disco /: $(df -h / | awk 'NR==2 {print $3" usati su "$2" ("$5")"}')"
-            echo "RAM:     $(free -h | awk '/Mem:/ {print $3" usati su "$2}')"
-            echo "nginx:   $(command -v nginx >/dev/null && nginx -v 2>&1 | sed 's/.*\///' || echo 'non installato')"
-            echo ".NET SDK:"; (dotnet --list-sdks 2>/dev/null || echo 'non installato') | sed 's/^/  /'
+            echo "Disk /:  $(df -h / | awk 'NR==2 {print $3" used of "$2" ("$5")"}')"
+            echo "RAM:     $(free -h | awk '/Mem:/ {print $3" used of "$2}')"
+            echo "nginx:   $(command -v nginx >/dev/null && nginx -v 2>&1 | sed 's/.*\///' || echo 'not installed')"
+            echo ".NET SDK:"; (dotnet --list-sdks 2>/dev/null || echo 'not installed') | sed 's/^/  /'
             for u in postgresql mariadb mssql-server redis-server; do
               if systemctl list-unit-files "$u.service" >/dev/null 2>&1; then printf '%-13s %s\n' "$u:" "$(systemctl is-active "$u" 2>/dev/null || true)"; fi
             done

@@ -3,7 +3,7 @@ log()  { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "Questo script deve girare come root (sudo)."
+[ "$(id -u)" -eq 0 ] || die "This script must run as root (sudo)."
 LOGIN_USER="${SUDO_USER:-root}"
 
 # apt-get install that never prompts about modified configuration files: keeps the

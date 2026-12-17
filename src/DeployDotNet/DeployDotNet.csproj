@@ -11,9 +11,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
     <!-- Keep in step with CHANGELOG.md. The release workflow overrides it with -p:Version=<tag>. -->
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Product>DeployDotNet</Product>
-    <Description>Provisioning e deploy di app ASP.NET Core / Blazor su VPS Ubuntu (nginx + systemd)</Description>
+    <Description>Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu VPSs (nginx + systemd)</Description>
   </PropertyGroup>
 
   <!-- Release binaries (dotnet publish -r win-x64 | osx-arm64): one self-contained executable,

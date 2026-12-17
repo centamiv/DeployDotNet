@@ -4,7 +4,7 @@
 SRC="$SITE_ROOT/src"
 cd "$SRC"
 
-log "Aggiornamento sorgenti (${BRANCH})"
+log "Updating sources (${BRANCH})"
 as_login_user git fetch --prune origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
 as_login_user git checkout -B "$BRANCH" "origin/$BRANCH"
 as_login_user git reset --hard "origin/$BRANCH"
@@ -13,15 +13,15 @@ COMMIT="$(as_login_user git rev-parse --short HEAD)"
 RELEASE="$(date -u +%Y%m%d%H%M%S)-${COMMIT}"
 
 if [ ! -f "$PROJECT_PATH" ]; then
-  echo "Progetti presenti nel repository:"
+  echo "Projects in the repository:"
   as_login_user git ls-files '*.csproj' | sed 's/^/  /'
-  die "Progetto non trovato: $PROJECT_PATH (correggilo da Aggiorna sito > Impostazioni)"
+  die "Project not found: $PROJECT_PATH (fix it from Manage site > Settings)"
 fi
 
 # Pin the SDK channel unless the repository has its own global.json.
 if [ ! -f "$SRC/global.json" ]; then
   SDK_VERSION="$(dotnet --list-sdks | awk '{print $1}' | grep "^${DOTNET_CHANNEL}\." | sort -V | tail -1 || true)"
-  [ -n "$SDK_VERSION" ] || die "Nessun SDK ${DOTNET_CHANNEL} installato: esegui il provisioning del server"
+  [ -n "$SDK_VERSION" ] || die "No ${DOTNET_CHANNEL} SDK installed: run the server provisioning"
   as_login_user dotnet new globaljson --sdk-version "$SDK_VERSION" --roll-forward latestFeature --force >/dev/null
 fi
 
@@ -38,11 +38,11 @@ if [ -f "$BUILD_DIR/${PROJECT_BASENAME}.runtimeconfig.json" ]; then
   ENTRY="${PROJECT_BASENAME}.dll"
 else
   mapfile -t RC < <(cd "$BUILD_DIR" && ls -1 *.runtimeconfig.json 2>/dev/null)
-  [ "${#RC[@]}" -eq 1 ] || die "Impossibile determinare l'assembly di avvio (${#RC[@]} runtimeconfig trovati)"
+  [ "${#RC[@]}" -eq 1 ] || die "Cannot determine the entry assembly (${#RC[@]} runtimeconfig files found)"
   ENTRY="${RC[0]%.runtimeconfig.json}.dll"
 fi
 
-log "Stage della release ${RELEASE}"
+log "Staging release ${RELEASE}"
 TARGET="$SITE_ROOT/releases/$RELEASE"
 mv "$BUILD_DIR" "$TARGET"
 # App files: owned by root, readable (not writable) by the app user.

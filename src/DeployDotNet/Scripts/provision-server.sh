@@ -1,9 +1,9 @@
 # Variables: DOTNET_CHANNELS (e.g. "10.0 11.0"). Databases and Redis: service-install.sh
 
-log "Aggiornamento indici pacchetti"
+log "Updating package indexes"
 apt-get update -y
 
-log "Pacchetti di base (nginx, git, ufw, certbot, unattended-upgrades)"
+log "Base packages (nginx, git, ufw, certbot, unattended-upgrades)"
 apt_install --no-install-recommends \
   ca-certificates curl git rsync nginx ufw certbot python3-certbot-nginx \
   unattended-upgrades software-properties-common acl
@@ -11,22 +11,22 @@ apt_install --no-install-recommends \
 # Security updates installed automatically (also covers .NET when installed from apt).
 dpkg-reconfigure -f noninteractive unattended-upgrades || true
 
-log "Installazione .NET SDK: ${DOTNET_CHANNELS}"
+log "Installing .NET SDK: ${DOTNET_CHANNELS}"
 # Microsoft-supported route on Ubuntu: Ubuntu archive, then the dotnet/backports PPA.
 # All channels come from the same feed and live side by side in /usr/lib/dotnet.
 for ch in ${DOTNET_CHANNELS}; do
   pkg="dotnet-sdk-${ch}"
   if dpkg -s "$pkg" >/dev/null 2>&1; then
-    echo "$pkg già installato"; continue
+    echo "$pkg already installed"; continue
   fi
   if ! apt-cache show "$pkg" >/dev/null 2>&1; then
     if ! grep -rqs "dotnet/backports" /etc/apt/sources.list.d/; then
-      log "Aggiungo il PPA dotnet/backports"
+      log "Adding the dotnet/backports PPA"
       add-apt-repository -y ppa:dotnet/backports
       apt-get update -y
     fi
   fi
-  apt-cache show "$pkg" >/dev/null 2>&1 || die "$pkg non disponibile per questa versione di Ubuntu"
+  apt-cache show "$pkg" >/dev/null 2>&1 || die "$pkg is not available for this Ubuntu version"
   apt_install "$pkg"
 done
 dotnet --list-sdks
@@ -36,7 +36,7 @@ ufw allow OpenSSH
 ufw allow 'Nginx Full'
 ufw --force enable
 
-log "Configurazione nginx"
+log "Configuring nginx"
 rm -f /etc/nginx/sites-enabled/default
 cat > /etc/nginx/conf.d/deploydotnet.conf <<'NGINX'
 # Managed by DeployDotNet
@@ -70,12 +70,12 @@ nginx -t
 systemctl enable nginx
 systemctl reload nginx || systemctl restart nginx
 
-log "Directory di DeployDotNet"
+log "DeployDotNet directories"
 install -d -m 0755 /etc/deploydotnet /etc/deploydotnet/sites
 install -d -m 0700 /etc/deploydotnet/env
 install -d -m 0755 /var/lib/deploydotnet /var/www
 
-log "Host key di GitHub per ${LOGIN_USER}"
+log "GitHub host key for ${LOGIN_USER}"
 LOGIN_HOME="$(getent passwd "$LOGIN_USER" | cut -d: -f6)"
 as_login_user mkdir -p "$LOGIN_HOME/.ssh"
 as_login_user chmod 700 "$LOGIN_HOME/.ssh"
@@ -83,4 +83,4 @@ if ! as_login_user ssh-keygen -F github.com >/dev/null 2>&1; then
   ssh-keyscan -t ed25519,ecdsa,rsa github.com 2>/dev/null | as_login_user tee -a "$LOGIN_HOME/.ssh/known_hosts" >/dev/null
 fi
 
-log "Provisioning completato"
+log "Provisioning completed"

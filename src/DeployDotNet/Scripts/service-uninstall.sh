@@ -63,7 +63,7 @@ case "$SERVICE" in
     fi
     ;;
 
-  *) die "Servizio non supportato: $SERVICE" ;;
+  *) die "Unsupported service: $SERVICE" ;;
 esac
 
 if [ "$DELETE_DATA" = "1" ]; then apt-get autoremove --purge -y; else apt-get autoremove -y; fi
@@ -76,4 +76,4 @@ if [ "$DELETE_DATA" = "1" ]; then
   if [ "${#leftovers[@]}" -gt 0 ]; then apt-get purge -y "${leftovers[@]}"; fi
 fi
 apt-get update -y >/dev/null 2>&1 || true
-log "${SERVICE} disinstallato$([ "$DELETE_DATA" = "1" ] && echo ' (dati eliminati)' || echo ' (dati conservati)')"
+log "${SERVICE} uninstalled$([ "$DELETE_DATA" = "1" ] && echo ' (data deleted)' || echo ' (data kept)')"

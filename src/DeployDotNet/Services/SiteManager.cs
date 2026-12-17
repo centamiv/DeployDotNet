@@ -9,14 +9,19 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
 {
     public const string ConnectionStringKey = "ConnectionStrings__DefaultConnection";
 
+    public RemoteHost Host => host;
+
     // ------------------------------------------------------------------ add
 
-    public async Task CreateAsync(SiteDefinition site, CancellationToken ct = default)
+    /// <param name="environment">Variables to start with (from an export); the managed connection strings win.</param>
+    public async Task CreateAsync(SiteDefinition site, IReadOnlyDictionary<string, string>? environment = null, CancellationToken ct = default)
     {
         if (await registry.GetAsync(site.Name, ct) is not null)
-            throw new InvalidOperationException($"Il sito {site.Name} esiste già.");
+            throw new InvalidOperationException($"The site {site.Name} already exists.");
 
-        var env = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var env = environment is null
+            ? new SortedDictionary<string, string>(StringComparer.Ordinal)
+            : new SortedDictionary<string, string>(environment.ToDictionary(), StringComparer.Ordinal);
         if (site.Database != DatabaseKind.None)
         {
             env[ConnectionStringKey] = await CreateDatabaseAsync(site, ct);
@@ -26,7 +31,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             env[ServiceManager.RedisConnectionStringKey] = await RedisConnectionStringAsync(ct);
         }
 
-        await RunOrThrow("site-create.sh", "Creazione del sito fallita", ct, new()
+        await RunOrThrow("site-create.sh", "Site creation failed", ct, new()
         {
             ["SITE_NAME"] = site.Name,
             ["SITE_USER"] = site.SystemUser,
@@ -48,7 +53,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     private async Task<string> CreateDatabaseAsync(SiteDefinition site, CancellationToken ct)
     {
         var password = Shell.GeneratePassword();
-        await RunOrThrow("db-create.sh", "Creazione del database fallita", ct, new()
+        await RunOrThrow("db-create.sh", "Database creation failed", ct, new()
         {
             ["DB_KIND"] = site.Database.ToString(),
             ["DB_NAME"] = site.DatabaseName,
@@ -70,7 +75,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     {
         var content = await host.ReadFileAsync(ServiceManager.SecretFile(ServiceKind.Redis), sudo: true, ct: ct);
         if (!EnvFile.Parse(content).TryGetValue("REDIS_PASSWORD", out var password))
-            throw new InvalidOperationException("Redis non è installato su questo server: installalo da Servizi.");
+            throw new InvalidOperationException("Redis is not installed on this server: install it from Services.");
         return $"localhost:6379,password={password}";
     }
 
@@ -79,7 +84,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     /// <summary>Pull, publish into a new release, then switch over with health check and auto-rollback.</summary>
     public async Task DeployAsync(SiteDefinition site, CancellationToken ct = default)
     {
-        var build = await RunOrThrow("site-build.sh", "Build fallita", ct, new()
+        var build = await RunOrThrow("site-build.sh", "Build failed", ct, new()
         {
             ["SITE_ROOT"] = site.Root,
             ["SITE_USER"] = site.SystemUser,
@@ -88,8 +93,8 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             ["DOTNET_CHANNEL"] = site.DotnetChannel,
         });
 
-        var release = ReadMarker(build.Output, "DD_RELEASE") ?? throw new InvalidOperationException("Release non riportata dallo script di build.");
-        var entry = ReadMarker(build.Output, "DD_ENTRY") ?? throw new InvalidOperationException("Entry assembly non riportato dallo script di build.");
+        var release = ReadMarker(build.Output, "DD_RELEASE") ?? throw new InvalidOperationException("The build script did not report the release.");
+        var entry = ReadMarker(build.Output, "DD_ENTRY") ?? throw new InvalidOperationException("The build script did not report the entry assembly.");
 
         if (site.EntryAssembly != entry || await host.ReadFileAsync(site.UnitFilePath, ct: ct) is null)
         {
@@ -123,13 +128,13 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             }
             catch (DnsNotReadyException ex)
             {
-                throw new InvalidOperationException("Deploy completato e sito online in HTTP, ma " + ex.Message);
+                throw new InvalidOperationException("Deploy completed and site online over HTTP, but " + ex.Message);
             }
             catch (RemoteCommandException ex)
             {
                 throw new RemoteCommandException(
-                    "Deploy completato e sito online in HTTP, ma il certificato HTTPS non è stato emesso " +
-                    "(i DNS puntano al server?). Riprova da 'Abilita / rinnova HTTPS'", ex.Result);
+                    "Deploy completed and site online over HTTP, but the HTTPS certificate was not issued " +
+                    "(does DNS point to the server?). Try again from 'Enable / renew HTTPS'", ex.Result);
             }
         }
     }
@@ -146,7 +151,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
 
     public async Task ActivateAsync(SiteDefinition site, string release, bool discardOnFailure = false, CancellationToken ct = default)
     {
-        await RunOrThrow("site-activate.sh", "Attivazione release fallita", ct, new()
+        await RunOrThrow("site-activate.sh", "Release activation failed", ct, new()
         {
             ["SITE_ROOT"] = site.Root,
             ["SERVICE"] = site.ServiceName,
@@ -177,7 +182,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         await host.WriteFileAsync(site.NginxConfPath, NginxSiteTemplate.Render(site), ct: ct);
         await SudoOrThrow(
             $"ln -sfn {Shell.Quote(site.NginxConfPath)} {Shell.Quote(site.NginxEnabledPath)} && nginx -t && systemctl reload nginx",
-            "Configurazione nginx non valida", ct);
+            "Invalid nginx configuration", ct);
     }
 
     /// <summary>
@@ -187,7 +192,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     public async Task IssueCertificateAsync(SiteDefinition site, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(site.LetsEncryptEmail))
-            throw new InvalidOperationException("Email Let's Encrypt mancante.");
+            throw new InvalidOperationException("Let's Encrypt email missing.");
 
         // Let's Encrypt allows only 5 failed validations per hostname per hour: check DNS first.
         await EnsureDnsPointsHereAsync(site, ct);
@@ -196,7 +201,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         await SudoOrThrow(
             $"certbot certonly --nginx --non-interactive --agree-tos -m {Shell.Quote(site.LetsEncryptEmail)} " +
             $"--cert-name {Shell.Quote(site.Name)} {domains} --deploy-hook 'systemctl reload nginx'",
-            "Emissione certificato fallita", ct);
+            "Certificate issuance failed", ct);
 
         site.HttpsCertificateIssued = true;
         await ApplyNginxAsync(site, ct);
@@ -230,17 +235,17 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
                 .Select(ip => ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).Distinct().ToList();
 
             if (resolved.Count == 0)
-                problems.Add($"{domain}: nessun record A/AAAA");
+                problems.Add($"{domain}: no A/AAAA record");
             else if (!behindNat && resolved.Where(ip => !serverIps.Contains(ip)).ToList() is { Count: > 0 } foreign)
-                problems.Add($"{domain}: punta a {string.Join(", ", foreign)}, che non è questo server");
+                problems.Add($"{domain}: points to {string.Join(", ", foreign)}, which is not this server");
         }
 
         if (problems.Count > 0)
         {
             var expected = string.Join(" / ", serverIps.Where(ip => !IsPrivate(ip)));
             throw new DnsNotReadyException(
-                "DNS non pronti per HTTPS:\n  " + string.Join("\n  ", problems) +
-                $"\nCrea i record A (e AAAA, se usi IPv6) verso {expected} e riprova quando si sono propagati.");
+                "DNS not ready for HTTPS:\n  " + string.Join("\n  ", problems) +
+                $"\nCreate the A records (and AAAA, if you use IPv6) pointing to {expected} and try again once they have propagated.");
         }
     }
 
@@ -253,7 +258,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     }
 
     public Task RestartAsync(SiteDefinition site, CancellationToken ct = default) =>
-        SudoOrThrow($"systemctl restart {site.ServiceName}", "Riavvio fallito", ct);
+        SudoOrThrow($"systemctl restart {site.ServiceName}", "Restart failed", ct);
 
     public async Task<string> StatusAsync(SiteDefinition site, int logLines = 50, CancellationToken ct = default)
     {
@@ -288,14 +293,14 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     public async Task<DeployKeyInfo> EnsureDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default)
     {
         var r = await RunDeployKeyAsync(site, "ensure", replacement, ct);
-        if (!r.Success) throw new RemoteCommandException("Generazione della deploy key fallita", r);
+        if (!r.Success) throw new RemoteCommandException("Generating the deploy key failed", r);
         return ParseDeployKey(r.Output);
     }
 
     public async Task<DeployKeyInfo> GetDeployKeyAsync(SiteDefinition site, CancellationToken ct = default)
     {
         var r = await RunDeployKeyAsync(site, "show", false, ct);
-        if (!r.Success) throw new RemoteCommandException("Lettura della deploy key fallita", r);
+        if (!r.Success) throw new RemoteCommandException("Reading the deploy key failed", r);
         return ParseDeployKey(r.Output);
     }
 
@@ -307,7 +312,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
     public async Task ActivateDeployKeyAsync(SiteDefinition site, bool replacement = false, CancellationToken ct = default)
     {
         var r = await RunDeployKeyAsync(site, "activate", replacement, ct);
-        if (!r.Success) throw new RemoteCommandException("Attivazione della deploy key fallita", r);
+        if (!r.Success) throw new RemoteCommandException("Activating the deploy key failed", r);
     }
 
     /// <summary>Deletes a key that was never activated (wizard cancelled, rotation abandoned).</summary>
@@ -338,7 +343,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
 
     public async Task RemoveAsync(SiteDefinition site, bool dropDatabase, bool deleteCertificate, CancellationToken ct = default)
     {
-        await RunOrThrow("site-remove.sh", "Rimozione del sito fallita", ct, new()
+        await RunOrThrow("site-remove.sh", "Site removal failed", ct, new()
         {
             ["SITE_NAME"] = site.Name,
             ["SITE_USER"] = site.SystemUser,
@@ -355,7 +360,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
 
         if (dropDatabase && site.Database != DatabaseKind.None)
         {
-            await RunOrThrow("db-drop.sh", "Rimozione del database fallita", ct, new()
+            await RunOrThrow("db-drop.sh", "Database removal failed", ct, new()
             {
                 ["DB_KIND"] = site.Database.ToString(),
                 ["DB_NAME"] = site.DatabaseName,

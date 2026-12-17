@@ -5,7 +5,7 @@ namespace DeployDotNet.Ui;
 
 public static class UiHelpers
 {
-    public const string Back = "<- Indietro";
+    public const string Back = "<- Back";
 
     public static void Header(string title) =>
         AnsiConsole.Write(new Rule($"[bold deepskyblue1]{Markup.Escape(title)}[/]").LeftJustified());
@@ -27,7 +27,7 @@ public static class UiHelpers
         var prompt = new TextPrompt<string>(question);
         if (defaultValue is not null) prompt.DefaultValue(defaultValue);
         if (validate is not null)
-            prompt.Validate(v => validate(v) ? ValidationResult.Success() : ValidationResult.Error(error ?? "Valore non valido"));
+            prompt.Validate(v => validate(v) ? ValidationResult.Success() : ValidationResult.Error(error ?? "Invalid value"));
         return AnsiConsole.Prompt(prompt).Trim();
     }
 
@@ -36,7 +36,7 @@ public static class UiHelpers
 
     public static void Pause()
     {
-        AnsiConsole.MarkupLine("[grey]Premi un tasto per continuare...[/]");
+        AnsiConsole.MarkupLine("[grey]Press any key to continue...[/]");
         Console.ReadKey(intercept: true);
     }
 
@@ -47,7 +47,7 @@ public static class UiHelpers
         try
         {
             await action();
-            AnsiConsole.MarkupLine("[green]✔ Completato[/]");
+            AnsiConsole.MarkupLine("[green]✔ Done[/]");
             return true;
         }
         catch (RemoteCommandException ex)

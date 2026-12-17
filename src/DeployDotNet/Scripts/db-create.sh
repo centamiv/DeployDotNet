@@ -3,8 +3,8 @@
 
 case "$DB_KIND" in
   PostgreSql)
-    command -v psql >/dev/null || die "PostgreSQL non è installato: installalo da Servizi."
-    log "PostgreSQL: ruolo ${DB_USER} e database ${DB_NAME}"
+    command -v psql >/dev/null || die "PostgreSQL is not installed: install it from Services."
+    log "PostgreSQL: role ${DB_USER} and database ${DB_NAME}"
     sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
 DO \$\$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN
@@ -19,8 +19,8 @@ SQL
     fi
     ;;
   MariaDb)
-    command -v mariadb >/dev/null || die "MariaDB non è installato: installalo da Servizi."
-    log "MariaDB: utente ${DB_USER} e database ${DB_NAME}"
+    command -v mariadb >/dev/null || die "MariaDB is not installed: install it from Services."
+    log "MariaDB: user ${DB_USER} and database ${DB_NAME}"
     mariadb <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
@@ -31,10 +31,10 @@ SQL
     ;;
   SqlServer)
     sqlcmd=/opt/mssql-tools18/bin/sqlcmd
-    [ -x "$sqlcmd" ] || die "SQL Server non è installato: installalo da Servizi."
+    [ -x "$sqlcmd" ] || die "SQL Server is not installed: install it from Services."
     SQLCMDPASSWORD="$(sed -n 's/^MSSQL_SA_PASSWORD=//p' /etc/deploydotnet/secrets/sqlserver.env)"
     export SQLCMDPASSWORD
-    log "SQL Server: login ${DB_USER} e database ${DB_NAME}"
+    log "SQL Server: login ${DB_USER} and database ${DB_NAME}"
     "$sqlcmd" -S 127.0.0.1 -U sa -C -b <<SQL
 IF NOT EXISTS (SELECT 1 FROM sys.sql_logins WHERE name = N'${DB_USER}')
   CREATE LOGIN [${DB_USER}] WITH PASSWORD = N'${DB_PASSWORD}', CHECK_POLICY = ON;
@@ -50,5 +50,5 @@ ALTER ROLE db_owner ADD MEMBER [${DB_USER}];
 GO
 SQL
     ;;
-  *) die "DB_KIND non supportato: $DB_KIND" ;;
+  *) die "Unsupported DB_KIND: $DB_KIND" ;;
 esac

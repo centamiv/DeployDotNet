@@ -35,7 +35,7 @@ public static class ScriptLibrary
         var asm = Assembly.GetExecutingAssembly();
         var resource = $"DeployDotNet.Scripts.{name}";
         using var stream = asm.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException($"Script non trovato: {resource}");
+            ?? throw new InvalidOperationException($"Script not found: {resource}");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

@@ -1,82 +1,105 @@
 # Changelog
 
-Tutte le modifiche rilevanti di DeployDotNet sono elencate qui.
-Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto usa il
-[Semantic Versioning](https://semver.org/lang/it/).
+All notable changes to DeployDotNet are listed here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [1.3.0] - 2026-12-17
+
+### Added
+
+- **Site export** to a JSON file, from the site menu or from the main menu (choosing which sites to
+  include). The file holds the configuration and, if you choose so, environment variables and secrets; it
+  holds no database data, deploy keys or generated connection strings. Only your user can read it.
+- **Site restore from a file**, from the main menu or from *Add site*, on the same server or on another
+  one:
+  - choice of the sites to restore;
+  - installation of missing databases, Redis and .NET SDKs;
+  - check for name, domain and database clashes with the existing sites;
+  - a new deploy key for each site;
+  - the database is reused if it still exists on the server.
+- **Editable site domains** from the site menu: add, change and remove, with a check for clashes with the
+  other sites. If the site has an HTTPS certificate, the tool checks the new domains' DNS and renews the
+  certificate.
+
+### Changed
+
+- **Everything is in English**: menus, messages, server-side script output, README and changelog.
 
 ## [1.2.0] - 2026-12-17
 
-### Aggiunto
+### Added
 
-- **Deploy key per sito**: per i repository SSH il tool genera sul server una chiave ed25519 dedicata a
-  ogni sito (GitHub accetta ogni chiave pubblica su un solo repository).
-  - Nella creazione del sito la mostra, con il link alla pagina *Deploy keys* del repository, e
-    verifica l'accesso prima di clonare.
-  - Nel menu del sito la nuova voce **Deploy key GitHub** mostra chiave e impronta, verifica l'accesso
-    e rigenera la chiave, attivandola solo dopo la verifica.
-  - Migra i siti esistenti, che usano la chiave generale del server.
-  - La chiave viene eliminata con il sito.
-- URL dei repository nel formato `ssh://`.
+- **Per-site deploy keys**: for SSH repositories the tool generates on the server an ed25519 key
+  dedicated to each site (GitHub accepts each public key on one repository only).
+  - While creating the site it shows the key, with a link to the repository's *Deploy keys* page, and
+    checks access before cloning.
+  - The new **GitHub deploy key** item of the site menu shows key and fingerprint, verifies access and
+    regenerates the key, activating it only after the check.
+  - Existing sites, which use the server's general key, can be migrated.
+  - The key is deleted together with the site.
+- Repository URLs in the `ssh://` form.
 
 ## [1.1.0] - 2026-12-14
 
-### Aggiunto
+### Added
 
-- **Menu Servizi** per installare e disinstallare dal server PostgreSQL, MariaDB, SQL Server e Redis.
-  Mostra stato, versione, origine dei pacchetti e siti che usano ciascun servizio.
-- **Scelta della versione** di ogni servizio, con le versioni compatibili con Ubuntu 26.04:
-  - PostgreSQL 18 (archivio Ubuntu), 19, 17, 16, 15 (repository PGDG);
-  - MariaDB 11.8 LTS (archivio Ubuntu), 12.3 LTS, 13.1 rolling (mirror `deb.mariadb.org`);
-  - SQL Server 2025 nelle edizioni Express, Developer, Standard ed Enterprise. Su Ubuntu 26.04 usa il
-    canale `mssql-server-preview` di Microsoft e resta fisso sulla 17.x grazie a un pin apt;
-  - Redis 8.0 (archivio Ubuntu) o l'ultima 8.x da `packages.redis.io`.
-- **SQL Server come database dei siti**: login e database dedicati, con il ruolo `db_owner`.
-- **Redis per i siti**: il wizard può collegarlo e aggiunge `ConnectionStrings:Redis`.
-- Il wizard **Aggiungi sito** propone i database installati e permette di installarne uno al momento.
-- **Disinstallazione** di un servizio a scelta conservando i dati (una reinstallazione della stessa
-  versione li ritrova) oppure eliminandoli. Non è possibile se un sito usa il servizio.
+- **Services menu** to install and uninstall PostgreSQL, MariaDB, SQL Server and Redis on the server.
+  It shows state, version, package source and the sites using each service.
+- **Version choice** for every service, with the versions compatible with Ubuntu 26.04:
+  - PostgreSQL 18 (Ubuntu archive), 19, 17, 16, 15 (PGDG repository);
+  - MariaDB 11.8 LTS (Ubuntu archive), 12.3 LTS, 13.1 rolling (`deb.mariadb.org` mirrors);
+  - SQL Server 2025 in the Express, Developer, Standard and Enterprise editions. On Ubuntu 26.04 it uses
+    Microsoft's `mssql-server-preview` channel and stays on 17.x thanks to an apt pin;
+  - Redis 8.0 (Ubuntu archive) or the latest 8.x from `packages.redis.io`.
+- **SQL Server as a site database**: dedicated login and database, with the `db_owner` role.
+- **Redis for sites**: the wizard can connect it and adds `ConnectionStrings:Redis`.
+- The **Add site** wizard offers the installed databases and can install one on the spot.
+- **Uninstalling** a service either keeping its data (reinstalling the same version finds it again) or
+  deleting it. Not possible while a site uses the service.
 - `CHANGELOG.md`.
 
-### Modificato
+### Changed
 
-- Il **Provisioning** non installa più i database: alla fine propone di aprire il menu Servizi.
-- **Stato server** mostra anche SQL Server e Redis.
-- Le **password generate** contengono sempre maiuscole, minuscole e cifre, come richiede SQL Server.
-- La **creazione di un database** non installa più il motore in automatico: se manca, il tool indica di
-  installarlo da Servizi.
-- La **versione** nel progetto è 1.1.0; le release continuano a prenderla dal tag.
+- **Provisioning** no longer installs databases: at the end it offers to open the Services menu.
+- **Server status** also shows SQL Server and Redis.
+- **Generated passwords** always contain upper case, lower case and digits, as SQL Server requires.
+- **Creating a database** no longer installs the engine automatically: if it is missing, the tool says to
+  install it from Services.
+- The project **version** is 1.1.0; releases still take it from the tag.
 
-### Corretto
+### Fixed
 
-- **Script remoti**: girano con l'input chiuso, quindi una domanda imprevista (per esempio dpkg su un file
-  di configurazione modificato) li fa fallire subito invece di bloccarli.
-- **Installazioni apt**: mantengono i file di configurazione esistenti senza chiedere.
-- **Connessione SSH**: keep-alive ogni 30 secondi, così le fasi lunghe senza output non lasciano la
-  connessione appesa.
-- **Installazione fallita a metà**: i repository appena aggiunti vengono rimossi, così apt resta utilizzabile.
-- **MariaDB e Redis ascoltano solo su localhost**; dopo l'installazione il tool lo verifica per MariaDB.
+- **Remote scripts** run with their input closed, so an unexpected question (for example dpkg about a
+  modified configuration file) makes them fail at once instead of hanging.
+- **apt installs** keep existing configuration files without asking.
+- **SSH connection**: keep-alive every 30 seconds, so long phases without output don't leave the
+  connection hanging.
+- **Installation failing half-way**: the repositories just added are removed, so apt stays usable.
+- **MariaDB and Redis listen on localhost only**; after installation the tool checks it for MariaDB.
 
 ## [1.0.0] - 2026-12-11
 
-Prima versione pubblica.
+First public version.
 
-### Aggiunto
+### Added
 
-- Menu interattivo per gestire più server via SSH, con la host key fissata al primo collegamento e
-  sudo con o senza password.
-- **Provisioning** di Ubuntu: nginx, .NET SDK 10 e 11 (archivio Ubuntu o PPA `dotnet/backports`), ufw,
-  certbot, aggiornamenti di sicurezza automatici, virtual host di default che scarta i domini sconosciuti.
-- **Siti ASP.NET Core / Blazor**: clone da GitHub, `dotnet publish` sul server, utente di sistema e
-  servizio systemd per sito (con sandboxing), reverse proxy nginx con supporto WebSocket, database
-  PostgreSQL o MariaDB opzionale.
-- **Deploy a release** con health check, rollback automatico e manuale, numero di release conservate
-  configurabile.
-- **HTTPS** con Let's Encrypt, con controllo dei DNS prima della richiesta del certificato.
-- **Gestione di variabili d'ambiente e segreti**, con le chiavi in formato `Sezione:Chiave` convertite in
-  `Sezione__Chiave`.
-- **Impostazioni del sito** modificabili: progetto `.csproj`, canale .NET, ambiente, health check, branch.
-- **Release automatiche su GitHub** per Windows x64 e macOS Apple Silicon.
+- Interactive menu to manage several servers over SSH, with the host key pinned on the first connection
+  and sudo with or without a password.
+- Ubuntu **provisioning**: nginx, .NET SDK 10 and 11 (Ubuntu archive or `dotnet/backports` PPA), ufw,
+  certbot, automatic security updates, a default virtual host that drops unknown domains.
+- **ASP.NET Core / Blazor sites**: clone from GitHub, `dotnet publish` on the server, a system user and a
+  systemd service per site (with sandboxing), nginx reverse proxy with WebSocket support, optional
+  PostgreSQL or MariaDB database.
+- **Release-based deploys** with health check, automatic and manual rollback, configurable number of kept
+  releases.
+- **HTTPS** with Let's Encrypt, with a DNS check before requesting the certificate.
+- **Environment variables and secrets management**, with keys in `Section:Key` form converted to
+  `Section__Key`.
+- Editable **site settings**: `.csproj` project, .NET channel, environment, health check, branch.
+- **Automatic GitHub releases** for Windows x64 and macOS Apple Silicon.
 
+[1.3.0]: https://github.com/centamiv/DeployDotNet/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/centamiv/DeployDotNet/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/centamiv/DeployDotNet/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/centamiv/DeployDotNet/releases/tag/v1.0.0

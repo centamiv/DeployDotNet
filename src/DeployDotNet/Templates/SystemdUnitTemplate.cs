@@ -10,7 +10,7 @@ public static class SystemdUnitTemplate
 {
     public static string Render(SiteDefinition site)
     {
-        var entry = site.EntryAssembly ?? throw new InvalidOperationException("EntryAssembly non noto: esegui prima una build.");
+        var entry = site.EntryAssembly ?? throw new InvalidOperationException("EntryAssembly unknown: run a build first.");
         var after = site.Database switch
         {
             DatabaseKind.PostgreSql => "network-online.target postgresql.service",

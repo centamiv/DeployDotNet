@@ -101,7 +101,7 @@ public sealed class RemoteHost : IDisposable
             if ((await ExecuteRawAsync("sudo -S -p '' -v", stream: false, sudoInput: true, ct)).Success) return;
         }
         _sudoPassword = null;
-        throw new InvalidOperationException("Impossibile ottenere i privilegi sudo.");
+        throw new InvalidOperationException("Could not obtain sudo privileges.");
     }
 
     private string SudoPrefix => _sudoPassword is null ? "sudo -n " : "sudo -S -p '' ";
@@ -190,7 +190,7 @@ public sealed class RemoteHost : IDisposable
         var result = await RunScriptAsync(script, sudo: true, stream: false, ct);
         if (!result.Success)
         {
-            throw new RemoteCommandException($"Scrittura di {remotePath} fallita", result);
+            throw new RemoteCommandException($"Writing {remotePath} failed", result);
         }
     }
 
@@ -200,7 +200,7 @@ public sealed class RemoteHost : IDisposable
         var p = Shell.Quote(remotePath);
         var result = await RunAsync($"if [ -f {p} ]; then cat {p}; else exit 44; fi", sudo, stream: false, ct);
         if (result.ExitCode == 44) return null;
-        if (!result.Success) throw new RemoteCommandException($"Lettura di {remotePath} fallita", result);
+        if (!result.Success) throw new RemoteCommandException($"Reading {remotePath} failed", result);
         return result.Output;
     }
 

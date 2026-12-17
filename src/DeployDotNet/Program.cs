@@ -18,19 +18,19 @@ if (args is ["--help" or "-h"])
 {
     Console.WriteLine($"""
         deploydotnet {version}
-        Provisioning e deploy di app ASP.NET Core / Blazor su VPS Ubuntu.
+        Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu VPSs.
 
-        Uso: deploydotnet             avvia il menu interattivo
-             deploydotnet --version   mostra la versione
-             deploydotnet --help      mostra questo aiuto
+        Usage: deploydotnet             starts the interactive menu
+               deploydotnet --version   shows the version
+               deploydotnet --help      shows this help
 
-        Configurazione locale: {new ConfigStore().FilePath}
+        Local configuration: {new ConfigStore().FilePath}
         """);
     return;
 }
 
 AnsiConsole.Write(new FigletText("DeployDotNet").Color(Color.DeepSkyBlue1));
-AnsiConsole.MarkupLine($"[grey]Provisioning e deploy di app ASP.NET Core / Blazor su Ubuntu (nginx + systemd) — v{Markup.Escape(version)}[/]\n");
+AnsiConsole.MarkupLine($"[grey]Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu (nginx + systemd) — v{Markup.Escape(version)}[/]\n");
 
 var store = new ConfigStore();
 var selection = new ServerSelectionMenu(store);
@@ -42,4 +42,4 @@ while (true)
     await new MainMenu(host).RunAsync();
 }
 
-AnsiConsole.MarkupLine("[grey]Ciao![/]");
+AnsiConsole.MarkupLine("[grey]Bye![/]");

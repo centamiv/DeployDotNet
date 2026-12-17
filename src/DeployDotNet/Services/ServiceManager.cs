@@ -26,26 +26,26 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
     {
         ServiceKind.PostgreSql =>
         [
-            new("18", "18 — archivio Ubuntu, aggiornamenti di sicurezza automatici (consigliata)"),
-            new("19", "19 — repository ufficiale PGDG"),
-            new("17", "17 — repository ufficiale PGDG"),
-            new("16", "16 — repository ufficiale PGDG"),
-            new("15", "15 — repository ufficiale PGDG"),
+            new("18", "18 — Ubuntu archive, automatic security updates (recommended)"),
+            new("19", "19 — official PGDG repository"),
+            new("17", "17 — official PGDG repository"),
+            new("16", "16 — official PGDG repository"),
+            new("15", "15 — official PGDG repository"),
         ],
         ServiceKind.MariaDb =>
         [
-            new("11.8", "11.8 LTS — archivio Ubuntu, aggiornamenti di sicurezza automatici (consigliata)"),
-            new("12.3", "12.3 LTS — repository ufficiale mariadb.org"),
-            new("13.1", "13.1 rolling (supporto breve) — repository ufficiale mariadb.org"),
+            new("11.8", "11.8 LTS — Ubuntu archive, automatic security updates (recommended)"),
+            new("12.3", "12.3 LTS — official mariadb.org repository"),
+            new("13.1", "13.1 rolling (short-term support) — official mariadb.org repository"),
         ],
         ServiceKind.SqlServer =>
         [
-            new("2025", "SQL Server 2025 (17.x) — repository Microsoft (su Ubuntu 26.04: canale preview)"),
+            new("2025", "SQL Server 2025 (17.x) — Microsoft repository (on Ubuntu 26.04: preview channel)"),
         ],
         ServiceKind.Redis =>
         [
-            new("ubuntu", "8.0 — archivio Ubuntu, aggiornamenti di sicurezza automatici (consigliata)"),
-            new("redis.io", "8.x ultima stabile — repository ufficiale packages.redis.io"),
+            new("ubuntu", "8.0 — Ubuntu archive, automatic security updates (recommended)"),
+            new("redis.io", "8.x latest stable — official packages.redis.io repository"),
         ],
         _ => [],
     };
@@ -53,10 +53,10 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
     /// <summary>SQL Server editions (MSSQL_PID). Developer is free but not licensed for production.</summary>
     public static readonly IReadOnlyList<(string Pid, string Label)> SqlServerEditions =
     [
-        ("Express", "Express — gratuita anche in produzione (max 50 GB per database, risorse limitate)"),
-        ("Developer", "Developer — gratuita, completa, NON utilizzabile in produzione"),
-        ("Standard", "Standard — richiede una licenza"),
-        ("Enterprise", "Enterprise — richiede una licenza"),
+        ("Express", "Express — free, also in production (max 50 GB per database, limited resources)"),
+        ("Developer", "Developer — free, full-featured, NOT allowed in production"),
+        ("Standard", "Standard — requires a license"),
+        ("Enterprise", "Enterprise — requires a license"),
     ];
 
     public static DatabaseKind? AsDatabase(ServiceKind kind) => kind switch
@@ -71,13 +71,13 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
     {
         ServiceKind.SqlServer => $"{RemotePaths.SecretsDir}/sqlserver.env",
         ServiceKind.Redis => $"{RemotePaths.SecretsDir}/redis.env",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), "Il servizio non ha credenziali amministrative salvate."),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), "The service has no saved admin credentials."),
     };
 
     public async Task<IReadOnlyList<ServiceState>> StatusAsync(CancellationToken ct = default)
     {
         var result = await host.RunScriptAsync(ScriptLibrary.Render("service-status.sh"), stream: false, ct: ct);
-        if (!result.Success) throw new RemoteCommandException("Lettura dello stato dei servizi fallita", result);
+        if (!result.Success) throw new RemoteCommandException("Reading the service status failed", result);
 
         var states = new List<ServiceState>();
         foreach (var line in result.Output.Split('\n', StringSplitOptions.TrimEntries))
@@ -100,7 +100,7 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
             ["MEMORY_MB"] = memoryLimitMb.ToString(System.Globalization.CultureInfo.InvariantCulture),
         });
         var result = await host.RunScriptAsync(script, ct: ct);
-        if (!result.Success) throw new RemoteCommandException($"Installazione di {DisplayName(kind)} fallita", result);
+        if (!result.Success) throw new RemoteCommandException($"Installing {DisplayName(kind)} failed", result);
     }
 
     public async Task UninstallAsync(ServiceKind kind, bool deleteData, CancellationToken ct = default)
@@ -108,7 +108,7 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
         var users = await SitesUsingAsync(kind, ct);
         if (users.Count > 0)
             throw new InvalidOperationException(
-                $"{DisplayName(kind)} è usato da: {string.Join(", ", users)}. Rimuovi prima quei siti.");
+                $"{DisplayName(kind)} is used by: {string.Join(", ", users)}. Remove those sites first.");
 
         var script = ScriptLibrary.Render("service-uninstall.sh", new Dictionary<string, string?>
         {
@@ -116,7 +116,7 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
             ["DELETE_DATA"] = deleteData ? "1" : "0",
         });
         var result = await host.RunScriptAsync(script, ct: ct);
-        if (!result.Success) throw new RemoteCommandException($"Disinstallazione di {DisplayName(kind)} fallita", result);
+        if (!result.Success) throw new RemoteCommandException($"Uninstalling {DisplayName(kind)} failed", result);
     }
 
     public async Task<IReadOnlyList<string>> SitesUsingAsync(ServiceKind kind, CancellationToken ct = default) =>

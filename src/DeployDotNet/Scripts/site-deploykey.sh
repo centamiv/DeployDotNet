@@ -7,7 +7,7 @@ LOGIN_HOME="$(getent passwd "$LOGIN_USER" | cut -d: -f6)"
 KEY_DIR="$LOGIN_HOME/.ssh/deploydotnet"
 KEY="$KEY_DIR/$KEY_NAME"
 FINAL_KEY="$KEY_DIR/${SITE_NAME}_ed25519"
-case "$KEY_NAME" in "${SITE_NAME}_ed25519"|"${SITE_NAME}_ed25519.new") ;; *) die "Nome chiave inatteso: $KEY_NAME" ;; esac
+case "$KEY_NAME" in "${SITE_NAME}_ed25519"|"${SITE_NAME}_ed25519.new") ;; *) die "Unexpected key name: $KEY_NAME" ;; esac
 
 ssh_command() { printf 'ssh -i %s -o IdentitiesOnly=yes' "$1"; }
 
@@ -20,7 +20,7 @@ case "$ACTION" in
   ensure)
     as_login_user install -d -m 0700 "$LOGIN_HOME/.ssh" "$KEY_DIR"
     if [ ! -f "$KEY" ]; then
-      log "Generazione deploy key per ${SITE_NAME}"
+      log "Generating the deploy key for ${SITE_NAME}"
       as_login_user ssh-keygen -q -t ed25519 -N '' -C "deploydotnet-${SITE_NAME}@$(hostname)" -f "$KEY"
     fi
     print_public
@@ -35,23 +35,23 @@ case "$ACTION" in
     ;;
 
   test)
-    [ -f "$KEY" ] || die "Deploy key non trovata: $KEY"
-    log "Verifica accesso a ${REPO_URL} (branch ${BRANCH}) con la deploy key"
+    [ -f "$KEY" ] || die "Deploy key not found: $KEY"
+    log "Checking access to ${REPO_URL} (branch ${BRANCH}) with the deploy key"
     out="$(as_login_user env GIT_SSH_COMMAND="$(ssh_command "$KEY") -o BatchMode=yes" \
-      git ls-remote --heads "$REPO_URL" "refs/heads/$BRANCH" 2>&1)" || { echo "$out"; die "Accesso al repository negato con questa chiave."; }
-    [ -n "$out" ] || die "Accesso riuscito, ma il branch ${BRANCH} non esiste nel repository."
+      git ls-remote --heads "$REPO_URL" "refs/heads/$BRANCH" 2>&1)" || { echo "$out"; die "Repository access denied with this key."; }
+    [ -n "$out" ] || die "Access works, but the branch ${BRANCH} does not exist in the repository."
     echo "Accesso OK: $out"
     ;;
 
   activate)
-    [ -f "$KEY" ] || die "Deploy key non trovata: $KEY"
+    [ -f "$KEY" ] || die "Deploy key not found: $KEY"
     if [ "$KEY" != "$FINAL_KEY" ]; then
       mv -f "$KEY" "$FINAL_KEY"; mv -f "$KEY.pub" "$FINAL_KEY.pub"
     fi
     if [ -d "$SITE_ROOT/src/.git" ]; then
       as_login_user git -C "$SITE_ROOT/src" config core.sshCommand "$(ssh_command "$FINAL_KEY")"
     fi
-    log "Deploy key attiva per ${SITE_NAME}"
+    log "Deploy key active for ${SITE_NAME}"
     ;;
 
   discard)
@@ -62,5 +62,5 @@ case "$ACTION" in
     rm -f "$FINAL_KEY" "$FINAL_KEY.pub" "$FINAL_KEY.new" "$FINAL_KEY.new.pub"
     ;;
 
-  *) die "Azione non valida: $ACTION" ;;
+  *) die "Invalid action: $ACTION" ;;
 esac

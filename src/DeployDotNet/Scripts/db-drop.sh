@@ -25,5 +25,5 @@ IF EXISTS (SELECT 1 FROM sys.sql_logins WHERE name = N'${DB_USER}') DROP LOGIN [
 GO
 SQL
     ;;
-  *) die "DB_KIND non supportato: $DB_KIND" ;;
+  *) die "Unsupported DB_KIND: $DB_KIND" ;;
 esac
