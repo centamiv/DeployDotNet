@@ -1,19 +1,19 @@
 # DeployDotNet
 
 **DeployDotNet** is a command-line tool with an interactive menu that puts **ASP.NET Core and Blazor**
-applications (.NET 10 and .NET 11) online on an **Ubuntu VPS**. It does three things:
+(.NET 10 and .NET 11) and **Laravel PHP** (13.x on FrankenPHP) applications online on an **Ubuntu VPS**. It does three things:
 
-1. **Server provisioning**: installs and configures everything needed (nginx, .NET SDK, firewall,
-   certbot, automatic security updates).
+1. **Server provisioning**: installs and configures everything needed (nginx, .NET SDK or PHP with FrankenPHP,
+   firewall, certbot, automatic security updates).
 2. **Services**: installs and uninstalls PostgreSQL, MariaDB, SQL Server and Redis, with a choice of version.
 3. **Site management**: adds, updates and removes applications, each with its own system user,
-   systemd service, nginx virtual host, HTTPS certificate, database and secrets.
+   systemd services, nginx virtual host, HTTPS certificate, database and secrets.
 
 It works entirely remotely: you run it on your computer (Windows or Mac), it connects to the VPS over SSH
 and does the work. The VPS downloads the sources from GitHub and builds the application itself, so your
-computer needs neither the app's code nor the .NET SDK.
+computer needs neither the app's code nor the .NET SDK or PHP.
 
-The configuration follows Microsoft's guide
+For .NET the configuration follows Microsoft's guide
 [*Host ASP.NET Core on Linux with Nginx*](https://learn.microsoft.com/aspnet/core/host-and-deploy/linux-nginx),
 plus release-based deploys with a health check and automatic rollback.
 
@@ -28,6 +28,9 @@ plus release-based deploys with a health check and automatic rollback.
 - [The menus](#the-menus)
 - [Databases and Redis](#databases-and-redis)
 - [Preparing the application](#preparing-the-application)
+- [Password protection](#password-protection)
+- [Several apps from one repository](#several-apps-from-one-repository)
+- [Laravel PHP applications](#laravel-php-applications)
 - [Secrets and environment variables](#secrets-and-environment-variables)
 - [HTTPS and DNS](#https-and-dns)
 - [Deploy and rollback](#deploy-and-rollback)
@@ -48,12 +51,13 @@ plus release-based deploys with a health check and automatic rollback.
 ┌──────────────────┐    SSH (key)     ┌──────────────────────────────────────────────┐
 │  deploydotnet    │ ───────────────▶ │  user "ubuntu" (sudo)                        │
 │  (menu)          │                  │    │ git clone / pull ◀──── GitHub           │
-│                  │                  │    │ dotnet publish                          │
+│                  │                  │    │ dotnet publish / composer install       │
 │  ~/.config/      │                  │    ▼                                         │
 │   deploydotnet/  │                  │  /var/www/<site>/releases/<date>-<commit>    │
 │   config.json    │                  │                                              │
-└──────────────────┘                  │  Internet ─▶ nginx :80/:443 ─▶ Kestrel       │
-                                      │              (TLS, WebSocket)  127.0.0.1:5000│
+└──────────────────┘                  │  Internet ─▶ nginx :80/:443 ─▶ Kestrel or    │
+                                      │              (TLS, WebSocket)  FrankenPHP    │
+                                      │                                127.0.0.1:5000│
                                       │                                systemd       │
                                       │                                user dd-<site>│
                                       └──────────────────────────────────────────────┘
@@ -65,8 +69,8 @@ plus release-based deploys with a health check and automatic rollback.
 - Every privileged operation is a bash script that the tool uploads over SFTP to a private temporary
   file, runs with `sudo` and deletes. The scripts are in [`src/DeployDotNet/Scripts`](src/DeployDotNet/Scripts):
   read them to know exactly what is done on the server.
-- Kestrel, the ASP.NET Core web server, listens on `127.0.0.1` only. From outside only nginx is reachable:
-  it acts as reverse proxy, handles HTTPS and also forwards the WebSocket connections of Blazor Server and SignalR.
+- The app's web server (Kestrel for ASP.NET Core, FrankenPHP for Laravel) listens on `127.0.0.1` only. From outside only nginx is reachable:
+  it acts as reverse proxy, handles HTTPS and also forwards the WebSocket connections of Blazor Server, SignalR and Reverb.
 
 ---
 
@@ -170,15 +174,18 @@ memory only and never saves it.
 
 ### 3. Provision the server
 
-From the main menu choose **Provision server** and select the .NET SDKs to install (10.0, 11.0 or both).
+From the main menu choose **Provision server** and select what the server will host: .NET (SDK 10.0, 11.0 or
+both), Laravel PHP (13.x, on PHP 8.5, 8.4 or 8.3), or both. You can add the other one later.
 At the end the tool asks whether you want to install a database or Redis right away: you can also do it
 later, from the **Services** menu or while creating a site (see [Databases and Redis](#databases-and-redis)).
 
 Provisioning can be repeated at any time without harm: the same command updates and repairs.
-Details in [`provision-server.sh`](src/DeployDotNet/Scripts/provision-server.sh):
+Details in the `provision-*.sh` scripts in [`src/DeployDotNet/Scripts`](src/DeployDotNet/Scripts):
 
 - base packages, nginx, git, certbot, `unattended-upgrades` for security patches (including .NET ones);
 - .NET SDK from apt: the Ubuntu archive first, then the official `dotnet/backports` PPA if the channel is not there;
+- for Laravel: PHP, FrankenPHP and the common extensions, Composer, Node.js
+  (see [Laravel PHP applications](#laravel-php-applications));
 - `ufw` firewall: SSH, HTTP and HTTPS only;
 - nginx: removal of the default site, WebSocket upgrade map, "catch-all" virtual host that drops
   requests for unconfigured domains;
@@ -192,15 +199,18 @@ recreates previously exported sites instead: see
 
 | Question | Example | Notes |
 | --- | --- | --- |
+| Type | .NET / Laravel PHP (13.x) | decides some of the next questions |
 | Site name | `shop` | 3-30 characters, lowercase letters, digits and `-`. Becomes user `dd-shop`, service `dd-shop.service`, folder `/var/www/shop` |
 | Domains | `shop.example.com www.shop.example.com` | separated by spaces or commas |
 | Repository | `git@github.com:org/shop.git` | SSH (`git@…`, `ssh://…`) or HTTPS |
 | Branch | `main` | |
-| .csproj path | `src/Shop.Web/Shop.Web.csproj` | relative to the repository root, the web project to publish |
-| .NET SDK | `10.0` | must be installed by provisioning |
-| `ASPNETCORE_ENVIRONMENT` | `Production` | |
+| .csproj path (.NET) | `src/Shop.Web/Shop.Web.csproj` | relative to the repository root, the web project to publish |
+| .NET SDK (.NET) | `10.0` | installed on the spot if missing |
+| `ASPNETCORE_ENVIRONMENT` (.NET) | `Production` | |
+| Laravel only | | app folder (`.` for the root), `APP_ENV`, name, classic or Octane mode, migrations, scheduler, queue workers or Horizon, Reverb and the rest |
 | Database | `PostgreSQL 18.7` / `None` | lists the databases installed on the server; the others can be installed on the spot, choosing the version |
-| Redis | yes / no | adds the `ConnectionStrings:Redis` connection string; installs Redis if it is missing |
+| Redis | yes / no | adds the `ConnectionStrings:Redis` connection string (`REDIS_*` for Laravel); installs Redis if it is missing |
+| Password protection | no | username, password (or a generated one) and paths to leave open |
 | HTTPS | yes | asks for an email and for acceptance of the Let's Encrypt terms |
 
 After the summary and your confirmation, if the repository uses SSH the tool generates the site's deploy
@@ -210,8 +220,8 @@ is deleted and the site is not created. Then the tool:
 1. creates the database and its user with a random password and stores the connection string among the
    secrets (and the Redis one, if requested);
 2. creates the system user and the folders, and clones the repository;
-3. builds (`dotnet publish -c Release`) and creates the first release;
-4. writes the systemd service, starts the app and checks that it responds;
+3. builds (`dotnet publish -c Release`, or Composer and the assets for Laravel) and creates the first release;
+4. writes the systemd services, starts the app and checks that it responds;
 5. writes the nginx virtual host;
 6. if requested, checks DNS and obtains the HTTPS certificate.
 
@@ -227,28 +237,32 @@ If something goes wrong (e.g. a wrong `.csproj` path), the site stays registered
 
 | Item | What it does |
 | --- | --- |
-| List sites | table with domains, branch, .NET, port, database, HTTPS state, active release, last deploy |
+| List sites | table with domains, branch, type and version, port, database, HTTPS state, active release, last deploy |
 | Add site | the wizard described above, or a restore from a file |
 | Manage site | the site management submenu (below) |
-| Remove site | deletes service, nginx configuration, files and user; asks whether to delete the database and certificate too; to be safe, you have to type the site name |
+| Remove site | deletes services, nginx configuration, files and user; for Laravel, also its keys in Redis (sessions, cache, queued jobs); asks whether to delete the database and certificate too; to be safe, you have to type the site name |
 | Export sites to a file | saves the configuration of the chosen sites to a JSON file (see [Exporting, restoring and moving sites](#exporting-restoring-and-moving-sites)) |
 | Restore / import sites from a file | recreates on this server the chosen sites of an export file |
 | Services | installs and uninstalls PostgreSQL, MariaDB, SQL Server and Redis (see below) |
-| Provision server | installs / updates the base software |
-| Server status | operating system, uptime, disk, RAM, nginx and .NET versions, database and Redis state |
+| Provision server | installs / updates the base software, .NET and PHP |
+| Server status | operating system, uptime, disk, RAM, nginx, .NET and PHP versions, database and Redis state |
 | Switch server / Disconnect | goes back to the server choice |
 
 ### Manage site
 
 | Item | What it does |
 | --- | --- |
-| Deploy the latest version | `git pull` of the branch, `dotnet publish`, new release, restart, health check, automatic rollback if it fails |
+| Deploy the latest version | `git pull` of the branch, build, new release, restart, health check, automatic rollback if it fails |
 | Roll back to a previous release | reactivates one of the kept releases |
-| Restart service | `systemctl restart` |
-| Status and logs | `systemctl status` and the last lines of `journalctl` |
+| Restart | restarts the site and all its processes |
+| Status and logs | `systemctl status` and the last lines of `journalctl`, for all processes or one |
+| Processes (Laravel) | queues, scheduler, Horizon, Reverb, SSR, Pulse, Nightwatch and other artisan processes |
+| Seed the database (Laravel) | runs all the seeders, one of them, or starts over (`migrate:fresh --seed`, after typing the site name) |
+| Run an artisan command (Laravel) | runs it in the active release |
 | Environment variables / secrets | adds, changes and removes variables; saves and restarts |
-| Settings | `.csproj` project (chosen from those in the repository), .NET channel, `ASPNETCORE_ENVIRONMENT`, persistent folders, health check path, number of releases to keep |
+| Settings | `.csproj` project (chosen from those in the repository), .NET channel, `ASPNETCORE_ENVIRONMENT`; for Laravel the app folder, `APP_ENV`, server mode, migrations and Composer dev packages; persistent folders, health check path, number of releases to keep |
 | Domains | adds, changes or removes the site's domains: rewrites nginx and, if the site already has a certificate, checks DNS and renews it for the new domains |
+| Password protection | puts a username and password in front of the site, changes them, or takes them away (see [Password protection](#password-protection)) |
 | Change branch | changes the branch to deploy from |
 | GitHub deploy key | shows the site's public key, verifies access to the repository, regenerates it (see [Deploy keys](#deploy-keys)) |
 | Enable / renew HTTPS | checks DNS and requests the certificate from Let's Encrypt |
@@ -323,7 +337,8 @@ stays 12.3); Redis from `packages.redis.io` instead follows the latest published
 - **Redis**:
   - generated password (`requirepass`), saved in `/etc/deploydotnet/secrets/redis.env`;
   - maximum memory of your choice (default 256 MB): above the limit it evicts the least recently used keys
-    (`allkeys-lru`), which suits a cache. `0` means no limit;
+    (`allkeys-lru`), which suits a cache; if you choose "cache and queues", only keys with an expiry (`volatile-lru`), so queued
+    jobs are never lost. `0` means no limit;
   - the tool's settings are in `/etc/redis/deploydotnet.conf`, included at the end of `redis.conf`.
 
 ### Uninstalling and changing version
@@ -340,6 +355,8 @@ stays 12.3); Redis from `packages.redis.io` instead follows the latest published
 ---
 
 ## Preparing the application
+
+This section is about .NET; for PHP see [Laravel PHP applications](#laravel-php-applications).
 
 In most cases an ASP.NET Core or Blazor app works without changes. The tool sets these variables on the
 service:
@@ -408,11 +425,142 @@ Things to watch out for:
 
 ---
 
+## Password protection
+
+Any site, .NET or Laravel, can ask for a username and password before showing anything: useful for staging. Turn it on
+when adding the site or from **Manage site** → **Password protection**; it takes effect at once, without a restart.
+
+- nginx asks for them (HTTP basic authentication), so the app needs no changes and its own login still works as before.
+- Use it with HTTPS: without it the password travels in clear text.
+- The server keeps only the hash, in `/etc/deploydotnet/access/<site>`: a lost password can only be replaced.
+- **Open paths** stay reachable by everyone, with everything below them: list there webhooks (`/stripe/webhook`) and
+  APIs whose clients send their own `Authorization` header, which cannot carry two credentials.
+- Reverb connections stay open: they need the app's key, and private channels its login.
+- Deploys and health checks are not affected: they reach the app from inside the server.
+- An export holds the username and the open paths, not the password: restoring asks for a new one.
+
+## Several apps from one repository
+
+Each site deploys one app: its *project* (.NET) or *app folder* (Laravel). For a second app of the same repository add
+another site with the same repository URL, its own domain and its own folder, e.g. `apps/web` and `apps/admin`. With a
+private repository each site has its own deploy key: add both on GitHub. A push is deployed site by site.
+
+If the second app works on the **same data** (a back office next to the public site), choose the first site when the
+wizard asks *"Does it use the data of another site?"* (asked when a deployed site of the same type exists). It then gets:
+
+- the same database, with the same credentials;
+- for Laravel, the same `APP_KEY`, so encrypted columns can be read, and the same `storage/app` (uploads). Sessions, logs
+  and cache stay separate;
+- the same system user, so the two apps are not isolated from each other;
+- for Laravel, no migrations, scheduler or queue workers unless you ask for them: normally the first app runs them.
+  Without workers its jobs run at once (`QUEUE_CONNECTION=sync`).
+
+The first site cannot be removed while another uses its data. Removing the second one leaves database and files in place.
+The key is copied when the site is created: if you change `APP_KEY` later, change it in both.
+
+## Laravel PHP applications
+
+DeployDotNet supports **Laravel PHP (13.x)**, served by [FrankenPHP](https://frankenphp.dev) running as a systemd
+service behind nginx. PHP comes from FrankenPHP's official packages (`pkg.henderkes.com`), Composer from
+getcomposer.org (checksum verified), Node.js 24 from NodeSource.
+
+### What the repository needs
+
+- the app may be in a subfolder of a monorepo: set the app folder; local packages (Composer `path` repositories) are
+  copied into the release
+- PostgreSQL extensions that only an administrator can create, such as PostGIS, installed by hand before the
+  migrations that need them: the first deploy creates the database and stops there, so run
+  `sudo apt install postgresql-18-postgis-3`, then `sudo -u postgres psql -d <database> -c 'CREATE EXTENSION postgis'`, and deploy again
+- `composer.lock` committed, and the lock file of your JavaScript package manager if you use one
+  (npm, pnpm, Yarn and Bun are recognized).
+- The packages of the features you turn on (`laravel/horizon`, `laravel/reverb`...), already installed and
+  configured with their own install command. If one is missing the deploy stops before touching the site.
+- No `.env`: the variables live on the server, and a committed `.env` is left out of the release.
+
+### What a deploy does
+
+1. `composer install --no-dev` and, if `package.json` has a `build` script, the asset build (`build:ssr` too with Inertia SSR);
+2. a new release, with `storage` linked to `/var/www/<site>/shared/storage` and `public/storage` in place;
+3. `php artisan migrate --force` (can be turned off in **Settings**) and `php artisan optimize`, as the
+   site's user. If one fails the release is discarded and the site is not touched;
+4. switch, restart of FrankenPHP, health check on `/up`, then restart of the other processes.
+
+If the health check fails the previous release comes back, but **migrations are not rolled back**: keep
+them compatible with the previous version of the code.
+
+### Processes
+
+Every long-running process is a systemd service of its own, with the same sandbox as the web one; no
+Supervisor or cron is needed. Turn them on when adding the site or from **Manage site → Processes**.
+
+| Process | Service | Command |
+| --- | --- | --- |
+| Web server | `dd-<site>` | FrankenPHP in classic mode, or `octane:frankenphp` |
+| Scheduler | `dd-<site>.scheduler` | `schedule:work` |
+| Queue workers | `dd-<site>.queue-<name>` | `queue:work`, with queues, connection, number of processes, attempts, timeout and memory of your choice |
+| Horizon | `dd-<site>.horizon` | `horizon` (needs Redis) |
+| WebSockets | `dd-<site>.reverb` | `reverb:start` |
+| Inertia SSR | `dd-<site>.ssr` | `inertia:start-ssr` |
+| Pulse | `dd-<site>.pulse-check`, `.pulse-work` | `pulse:check`, and `pulse:work` with Redis ingest |
+| Nightwatch | `dd-<site>.nightwatch` | `nightwatch:agent` (needs `NIGHTWATCH_TOKEN`) |
+| Anything else | `dd-<site>.custom-<name>` | any artisan command that keeps running |
+
+With more than one process the services are numbered: `dd-<site>.queue-default@1`, `@2`...
+
+- **Classic or Octane**: classic mode starts the app from scratch at every request and works with any code.
+  Octane keeps it in memory: faster, but the code must not leave state behind between requests.
+  FrankenPHP's Mercure hub is available in Octane mode only, once configured in `config/octane.php`.
+- **Queue timeout**: keep it below `retry_after` in `config/queue.php` (90 seconds by default), or long jobs run twice.
+- **Horizon and Redis**: a Redis installed as "cache only" may evict queued jobs when it is full. Choose
+  "cache and queues" when installing it; for one already installed the tool offers the change when you turn Horizon on.
+  If you set `QUEUE_CONNECTION=redis` by hand, check `maxmemory-policy` in `/etc/redis/deploydotnet.conf`.
+- **Reverb**: browsers connect to the site's own domain (`wss://<domain>/app/<key>`) and the app
+  publishes its events to the same address, so the domain must resolve on the server too. nginx passes on only
+  WebSocket connections and Reverb's signed API. Credentials are generated by the tool. The address is compiled into the assets
+  through the `VITE_REVERB_*` variables, so changing the main domain or HTTPS takes a new deploy: the tool offers it.
+- **Inertia SSR**: the port (13714) is written in the app's code: two SSR sites on the same server need two different ports.
+
+**Seed the database**, in the site menu, is meant above all for staging. The seeders run on request, never during a
+deploy. Those that use factories need Faker, normally a dev package: turn on **Settings** → *Composer dev packages*
+and deploy first. Mind that demo accounts with a known password can be used by anyone who reaches the site:
+consider [Password protection](#password-protection).
+
+**Run an artisan command**, in the same menu, runs one in the active release with the site's variables
+(`queue:retry all`, `down`, `cache:clear`...). It cannot ask questions, so interactive commands such as `tinker` don't work.
+
+### Variables
+
+Set the same variables as in your `.env` from **Environment variables / secrets**. The tool provides:
+
+- `APP_KEY`, generated once. **Moving an existing app?** Replace it with the old one, or encrypted data cannot be read;
+- `DB_*` and `REDIS_*` for the services chosen at creation. Without a database the app uses SQLite in
+  `/var/www/<site>/shared/database/database.sqlite`;
+- `APP_ENV`, `APP_DEBUG=false`, `APP_URL`, `LOG_CHANNEL=stderr` (logs go to journald), cache and Redis
+  prefixes that keep sites apart, and what the processes need. They are marked *automatic*: add a variable with the same name to replace one.
+
+`VITE_*` variables end up in public JavaScript: never put secrets in them. For private Composer packages set
+`COMPOSER_AUTH` (JSON): only the build sees it.
+
+### Good to know
+
+- **One PHP version per server** (8.5, 8.4 or 8.3), shared by all its Laravel sites. Switching it from
+  **Provision server** moves and restarts them all.
+- PHP, FrankenPHP and Node.js do **not** update by themselves: run **Provision server** again, or `sudo apt upgrade`
+  and then restart the sites.
+- Your own PHP settings go in `/etc/php-zts/conf.d/99-local.ini`. Requests are limited to 30 MB by both nginx and PHP.
+- **SQL Server**: uncomment the `encrypt` and `trust_server_certificate` lines of the `sqlsrv` connection in
+  `config/database.php`, because the local server has a self-signed certificate. For a SQL Server elsewhere, install Microsoft's `msodbcsql18` package.
+- Only `index.php` runs: any other `.php` address answers 404.
+- FrankenPHP trusts nginx's `X-Forwarded-*` headers. If the app calls `trustProxies()` itself, include `127.0.0.1`.
+- amd64 and arm64 servers only.
+
+---
+
 ## Secrets and environment variables
 
 From **Manage site → Environment variables / secrets**.
 
-You can write the key as the app reads it, with `:` for sections: `Smtp:Password` is saved as
+For .NET you can write the key as the app reads it, with `:` for sections: `Smtp:Password` is saved as
 `Smtp__Password`. Environment variables on Linux don't allow `:`, and ASP.NET Core maps `__` back to `:`.
 In the app you read it as usual:
 
@@ -466,7 +614,7 @@ Once DNS is fixed, use **Manage site → Enable / renew HTTPS**.
 Every deploy creates a new folder `releases/<UTC date>-<commit>` and does not touch the running one:
 
 1. `git fetch` and `reset --hard` on the configured branch, full cleanup of untracked files;
-2. `dotnet publish -c Release` into a temporary folder;
+2. `dotnet publish -c Release` into a temporary folder (for Laravel see [What a deploy does](#what-a-deploy-does));
 3. move into `releases/`, read-only permissions for the service;
 4. atomic switch of the `current` link to the new release and service restart;
 5. health check for up to 30 seconds.
@@ -491,7 +639,7 @@ later on the same server (for example after removing them) or on another server.
 
 | In the file | Not in the file |
 | --- | --- |
-| name, domains, repository and branch, project, .NET channel, environment, persistent folders, health check, releases to keep | database data (move it with a dump), content of persistent folders (copy `/var/www/<site>/shared`) |
+| name, domains, repository and branch, project, type and its settings (.NET channel, Laravel processes...), environment, persistent folders, health check, releases to keep | database data (move it with a dump), content of persistent folders (copy `/var/www/<site>/shared`) |
 | database used with its name and user, use of Redis | passwords and connection strings of the database and Redis: they are recreated |
 | HTTPS and Let's Encrypt email | deploy keys: each server generates new ones |
 | environment variables and secrets, if you choose to include them | internal port, releases, certificates |
@@ -503,7 +651,7 @@ user (`0600`): keep it as you would keep passwords.
 from an export file**. You enter the file (you can drag it into the terminal), the tool shows the sites it
 contains and, if there is more than one, you choose which ones to restore. Then:
 
-1. if the chosen sites need a database, Redis or a .NET SDK that the server lacks, it offers to install
+1. if the chosen sites need a database, Redis, a .NET SDK or PHP that the server lacks, it offers to install
    it; otherwise those sites are skipped;
 2. if any site uses HTTPS, it asks you to accept the Let's Encrypt terms;
 3. for each site it shows the summary and flags clashes with the sites already there: same name, same
@@ -512,6 +660,8 @@ contains and, if there is more than one, you choose which ones to restore. Then:
 4. for SSH repositories it generates the new deploy key and waits for you to add it on GitHub;
 5. it creates the site like the wizard does, with the environment variables of the file;
 6. at the end it shows the result for each site.
+
+Files that include Laravel, password protected or data-sharing sites cannot be read by versions of the tool before 1.5.
 
 The database of a site restored **on the same server** is reused if it still exists (that is, if you did
 not delete it when removing the site), with a new password; on another server it is created empty.
@@ -532,13 +682,16 @@ not delete it when removing the site), with a new password; on another server it
 | --- | --- |
 | Site descriptions (source of truth) | `/etc/deploydotnet/sites/<site>.json` |
 | Secrets (root, 0600) | `/etc/deploydotnet/env/<site>.env` |
+| Password of protected sites (hash; root and nginx, 0640) | `/etc/deploydotnet/access/<site>` |
+| Automatic variables of Laravel sites (root, 0600) | `/etc/deploydotnet/env/<site>.defaults.env` |
+| FrankenPHP configuration (classic mode) | `/etc/deploydotnet/frankenphp/<site>.Caddyfile` |
 | Sources (owned by the SSH user) | `/var/www/<site>/src` |
 | Releases (root:dd-<site>, read-only) | `/var/www/<site>/releases/<date>-<commit>` |
 | Active release | `/var/www/<site>/current` → link to a release |
 | Data the app can write (persistent folders included) | `/var/www/<site>/shared` |
 | Service HOME (Data Protection keys) | `/var/lib/deploydotnet/<site>` |
 | System user | `dd-<site>` (no shell) |
-| Service | `/etc/systemd/system/dd-<site>.service` |
+| Services | `/etc/systemd/system/dd-<site>.service`, `dd-<site>.<process>.service` for Laravel processes |
 | nginx | `/etc/nginx/sites-available/<site>.conf` (+ link in `sites-enabled`) |
 | Certificate | `/etc/letsencrypt/live/<site>/` |
 | Site deploy key (owned by the SSH user, 0600) | `~/.ssh/deploydotnet/<site>_ed25519` |
@@ -552,6 +705,7 @@ Useful commands on the server:
 ```bash
 systemctl status dd-<site>
 journalctl -u dd-<site> -f
+journalctl -u 'dd-<site>.*' -f      # Laravel processes
 sudo nginx -t
 sudo certbot certificates
 ```
@@ -566,9 +720,12 @@ sudo certbot certificates
 - **One system user per site**, with no shell and no write permission on the app's files.
 - **systemd sandboxing** (`ProtectSystem=strict`, `NoNewPrivileges`, no capabilities, system call
   filter...): `systemd-analyze security dd-<site>` gives about 1.5 "OK".
-  `MemoryDenyWriteExecute` is deliberately left out: it would stop the .NET JIT from working.
-- **Kestrel on loopback only**, reachable only through nginx; a default virtual host drops unknown domains.
+  `MemoryDenyWriteExecute` is deliberately left out: it would stop JIT compilers (.NET, PHP, Node.js) from working.
+  FrankenPHP's service keeps `CAP_NET_BIND_SERVICE` in its bounding set, because its package marks the
+  executable with it; `NoNewPrivileges` prevents it from being acquired.
+- **Kestrel, FrankenPHP and Reverb on loopback only**, reachable only through nginx; a default virtual host drops unknown domains.
 - **`ufw` firewall** with SSH, HTTP and HTTPS only; automatic security updates.
+- **FrankenPHP's admin API is off**, so other local users cannot change its configuration.
 - **Random database passwords** (32 characters), kept only in the secrets file.
 - **Databases and Redis on localhost only**; Redis with a password.
 - **Export files** are created readable only by your user, since they can contain secrets.
@@ -587,6 +744,10 @@ sudo certbot certificates
 | `Permission denied (publickey)` / `Repository access denied` | The deploy key is not among the repository's keys: check in **GitHub deploy key** that the fingerprint matches the one on GitHub and that the key was added to the right repository (not to your account). |
 | `Read-only file system : '/var/www/<site>/releases/.../App_Data'` (or another folder) | The app writes inside its own folder. The tool names the folder and, from the site menu, offers to make it persistent and deploy again; otherwise add it in **Settings → Persistent folders**. |
 | `Project not found: ...` | The `.csproj` path is wrong. The message lists those in the repository. Fix it from **Settings** and run **Deploy**. |
+| `Enabled for this site but not in composer.lock` | Add the package with `composer require` and push, or turn the feature off in **Processes** / **Settings**. |
+| `composer.lock is missing` | Commit it: the server installs exactly the versions you tested. |
+| `Preparing <release> failed` | `artisan migrate` or `artisan optimize` failed: the lines above say why. The site was not touched. |
+| `dd-<site>.<process> is not running` after a deploy | The web part works, that process does not: see its log in **Status and logs**. |
 | `No X SDK installed` / `dotnet-sdk-X is not available` | Run **Provisioning** again selecting that channel. |
 | `Health check failed` | The app does not start or does not answer within 30 seconds. The log lines shown give the reason (exception at startup, missing connection string, port pinned in `appsettings.json`...). The previous release stays active. |
 | `DNS not ready for HTTPS` | The A/AAAA records are missing or point elsewhere: see [HTTPS and DNS](#https-and-dns). |
@@ -600,9 +761,10 @@ sudo certbot certificates
 
 ## Current limitations
 
-- The tool does not run database migrations (see [Preparing the application](#preparing-the-application)).
+- For .NET the tool does not run database migrations (see [Preparing the application](#preparing-the-application)).
 - No automatic database backups; site exports do not include their data.
 - One version per service at a time; changing version does not migrate data.
+- One PHP version per server.
 - An existing site cannot be connected to a database or Redis from the menu yet: it is done at creation.
 - SQL Server only on x86-64 (amd64) servers.
 - Deploys restart the process: a few seconds of downtime.
@@ -617,11 +779,15 @@ Code layout (`src/DeployDotNet`):
 | Folder | Contents |
 | --- | --- |
 | `Models/` | server profile, site description, export file, local configuration |
+| `Providers/` | what depends on the stack: `ISiteProvider`, with the .NET and Laravel PHP implementations |
 | `Infrastructure/` | SSH/SFTP session with sudo handling (`RemoteHost`), script loading, configuration files |
 | `Services/` | provisioning, services, site management (create/deploy/rollback/remove), site registry on the server, export/import |
-| `Templates/` | generation of the systemd service and of the nginx virtual host |
+| `Templates/` | generation of the systemd services, the nginx virtual host and the Caddyfile |
 | `Scripts/` | bash scripts run on the server (resources embedded in the executable) |
-| `Ui/` | interactive menus (Spectre.Console) |
+| `Ui/` | interactive menus (Spectre.Console); `ISiteUi` holds the questions that depend on the stack |
+
+To support another stack: add a `SiteKind`, implement `ISiteProvider` and `ISiteUi`, register them in
+`SiteProviders` and `SiteUis`, and write its `provision-*.sh` and `site-build-*.sh` scripts.
 
 Libraries: [Spectre.Console](https://spectreconsole.net) for the menus, [SSH.NET](https://github.com/sshnet/SSH.NET)
 for SSH and SFTP.
@@ -643,8 +809,8 @@ Before tagging, update [`CHANGELOG.md`](CHANGELOG.md) and `<Version>` in
 [`DeployDotNet.csproj`](src/DeployDotNet/DeployDotNet.csproj) (the version of local builds), commit and push, then:
 
 ```bash
-git tag v1.4.1
-git push origin v1.4.1
+git tag v1.5.0
+git push origin v1.5.0
 ```
 
 The workflow:
@@ -655,5 +821,5 @@ The workflow:
    executable and this README, plus `SHA256SUMS.txt`;
 4. publishes a GitHub Release with notes generated from the commits.
 
-Tags with a suffix (e.g. `v1.5.0-beta.1`) become *pre-releases*. From the *Actions* tab → *Release* →
+Tags with a suffix (e.g. `v1.6.0-beta.1`) become *pre-releases*. From the *Actions* tab → *Release* →
 *Run workflow* you can produce the zips as artifacts without creating a release (version `0.0.0-ci.<number>`).

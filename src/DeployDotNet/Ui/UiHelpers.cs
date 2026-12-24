@@ -31,6 +31,11 @@ public static class UiHelpers
         return AnsiConsole.Prompt(prompt).Trim();
     }
 
+    public static int AskNumber(string question, int defaultValue, int min, int max) =>
+        AnsiConsole.Prompt(new TextPrompt<int>(question)
+            .DefaultValue(defaultValue)
+            .Validate(n => n >= min && n <= max ? ValidationResult.Success() : ValidationResult.Error($"Between {min} and {max}")));
+
     public static string AskSecret(string question) =>
         AnsiConsole.Prompt(new TextPrompt<string>(question).Secret());
 

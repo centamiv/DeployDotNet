@@ -4,6 +4,41 @@ All notable changes to DeployDotNet are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-24
+
+### Added
+
+- **Laravel PHP (v13) sites**, served by FrankenPHP as a systemd service, in classic mode or with Octane: Composer
+  and asset build, migrations and `artisan optimize` before the switch, shared `storage`, health check on
+  `/up`, automatic rollback.
+- **Processes** of Laravel sites, each one a systemd service: queue workers, scheduler, Horizon, Reverb
+  (WebSockets, through nginx), Inertia SSR, Pulse, Nightwatch and any other artisan command.
+- **Several apps from one repository**: a site can use the database, the files and the encryption key of another one
+  (e.g. a back office next to the public site).
+- Creating a site refuses a database, or a database user, that another site already uses: it would have changed its password.
+- **Password protection** for any site, .NET or Laravel: username and password asked by nginx, with paths left open
+  for webhooks. From the site menu or when adding a site.
+- *Seed the database* from the menu of a Laravel site: all the seeders, one, or from scratch. An option installs the
+  Composer dev packages too (Faker).
+- *Run an artisan command* from the site menu.
+- *Provision server* asks what the server will host and installs .NET, or PHP 8.5 / 8.4 / 8.3 with
+  FrankenPHP, Composer and Node.js. Adding a site offers to install a missing runtime.
+- Redis can be installed for "cache and queues", so it never evicts queued jobs.
+- Laravel apps in a monorepo, with local Composer packages (`path` repositories).
+- *Remove site* also deletes the keys of a Laravel site from Redis.
+- *Status and logs* can show a single process of the site.
+
+### Changed
+
+- Everything that depends on the stack is behind common interfaces (`ISiteProvider`, `ISiteUi`), implemented
+  for .NET and Laravel PHP. .NET sites and their exports work as before.
+- Exports that include Laravel, password protected or data-sharing sites use format version 2, which earlier versions refuse.
+- When an installation fails, package repositories that existed before are put back instead of removed.
+
+### Fixed
+
+- Leftover Italian messages in the SQL Server installation.
+
 ## [1.4.1] - 2026-12-17
 
 ### Added

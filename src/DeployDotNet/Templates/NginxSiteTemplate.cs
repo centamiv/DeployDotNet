@@ -1,12 +1,12 @@
 using System.Text;
 using DeployDotNet.Models;
+using DeployDotNet.Providers;
 
 namespace DeployDotNet.Templates;
 
 /// <summary>
-/// nginx reverse proxy as documented by Microsoft for ASP.NET Core, with WebSocket
-/// support for Blazor Server / SignalR. The <c>$connection_upgrade</c> map is in
-/// /etc/nginx/conf.d/deploydotnet.conf (created by provisioning).
+/// nginx virtual host: TLS and domains here, what goes to the app from the site's provider. The
+/// <c>$connection_upgrade</c> map (WebSocket) is in /etc/nginx/conf.d/deploydotnet.conf, created by provisioning.
 /// </summary>
 public static class NginxSiteTemplate
 {
@@ -14,6 +14,8 @@ public static class NginxSiteTemplate
     {
         var names = string.Join(' ', site.Domains);
         var tls = site.EnableHttps && site.HttpsCertificateIssued;
+        var body = SiteProviders.For(site).NginxServerBody(site);
+        if (site.Access is { } access) body = Protection(site, access) + "\n\n" + body;
         var sb = new StringBuilder();
         sb.AppendLine("# Managed by DeployDotNet - do not edit by hand, changes will be overwritten.");
 
@@ -42,7 +44,7 @@ public static class NginxSiteTemplate
                     ssl_session_timeout 1d;
                     ssl_session_tickets off;
 
-                {{Proxy(site)}}
+                {{body}}
                 }
                 """);
         }
@@ -54,30 +56,34 @@ public static class NginxSiteTemplate
                     listen [::]:80;
                     server_name {{names}};
 
-                {{Proxy(site)}}
+                {{body}}
                 }
                 """);
         }
         return sb.ToString();
     }
 
-    private static string Proxy(SiteDefinition site) => $$"""
-            # Kestrel default MaxRequestBodySize is 30 MB
-            client_max_body_size 30m;
-
-            location / {
-                proxy_pass         http://127.0.0.1:{{site.InternalPort}};
-                proxy_http_version 1.1;
-                proxy_set_header   Upgrade $http_upgrade;
-                proxy_set_header   Connection $connection_upgrade;
-                proxy_set_header   Host $host;
-                proxy_cache_bypass $http_upgrade;
-                proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-                proxy_set_header   X-Forwarded-Proto $scheme;
-                proxy_set_header   X-Forwarded-Host $host;
-                # Blazor Server / SignalR: long-lived connections, no buffering
-                proxy_buffering    off;
-                proxy_read_timeout 100s;
-            }
-        """;
+    /// <summary>
+    /// Basic authentication for the whole server block. Without the password file nginx refuses every
+    /// request, so a half-finished setup never leaves the site open. "off" is a special value of auth_basic;
+    /// a location may set it too (see Reverb).
+    /// </summary>
+    private static string Protection(SiteDefinition site, AccessProtection access)
+    {
+        var body = """
+                set $dd_access "Restricted";
+            """;
+        if (access.OpenPaths.Count > 0)
+        {
+            // $uri is decoded and normalized: /open/../private does not match.
+            var paths = string.Join('|', access.OpenPaths.Select(p => p.Replace(".", "\\.")));
+            body += "\n" + $$"""
+                    if ($uri ~ "^(?:{{paths}})(?:/|$)") { set $dd_access off; }
+                """;
+        }
+        return body + "\n" + $"""
+                auth_basic           $dd_access;
+                auth_basic_user_file {site.AccessFilePath};
+            """;
+    }
 }

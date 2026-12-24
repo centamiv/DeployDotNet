@@ -81,16 +81,17 @@ public sealed class ServicesMenu(ServiceManager services)
 
         string? edition = null;
         var memoryMb = 0;
+        var redisForQueues = false;
         switch (kind)
         {
             case ServiceKind.SqlServer:
                 AnsiConsole.MarkupLine("[yellow]On Ubuntu 26.04 Microsoft ships SQL Server 2025 only in the preview channel: it is not supported for production yet. It needs at least 2 GB of RAM.[/]");
-                edition = Choose("Edizione", ServiceManager.SqlServerEditions, e => e.Label).Pid;
+                edition = Choose("Edition", ServiceManager.SqlServerEditions, e => e.Label).Pid;
                 var total = await services.TotalMemoryMbAsync();
                 memoryMb = AnsiConsole.Prompt(new TextPrompt<int>("Maximum memory for SQL Server (MB):")
                     .DefaultValue(Math.Max(2048, total / 2))
-                    .Validate(v => v >= 2048 ? ValidationResult.Success() : ValidationResult.Error("Almeno 2048 MB")));
-                AnsiConsole.MarkupLine("Licenza: https://go.microsoft.com/fwlink/?LinkId=2104078");
+                    .Validate(v => v >= 2048 ? ValidationResult.Success() : ValidationResult.Error("At least 2048 MB")));
+                AnsiConsole.MarkupLine("License: https://go.microsoft.com/fwlink/?LinkId=2104078");
                 if (!AnsiConsole.Confirm($"Do you accept the SQL Server ({edition}) license terms?", false))
                 {
                     AnsiConsole.MarkupLine("[yellow]Installation cancelled.[/]");
@@ -101,11 +102,14 @@ public sealed class ServicesMenu(ServiceManager services)
                 memoryMb = AnsiConsole.Prompt(new TextPrompt<int>("Maximum memory for Redis in MB (0 = no limit; above the limit the least used keys are evicted):")
                     .DefaultValue(256)
                     .Validate(v => v >= 0 ? ValidationResult.Success() : ValidationResult.Error("Invalid value")));
+                const string cacheOnly = "Cache only: any key may be evicted when memory is full",
+                    queues = "Cache and queues (Laravel Horizon, Redis queues): only keys with an expiry are evicted";
+                if (memoryMb > 0) redisForQueues = Choose("What will Redis hold?", [cacheOnly, queues]) == queues;
                 break;
         }
 
         if (!AnsiConsole.Confirm($"Install {name} ({version.Id})?")) return false;
-        return await UiHelpers.RunAsync($"Installing {name}", () => services.InstallAsync(kind, version.Id, edition, memoryMb));
+        return await UiHelpers.RunAsync($"Installing {name}", () => services.InstallAsync(kind, version.Id, edition, memoryMb, redisForQueues));
     }
 
     private static ServiceKind? PickService(string title, IReadOnlyList<ServiceKind> kinds)

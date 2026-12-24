@@ -1,5 +1,6 @@
 using DeployDotNet.Infrastructure;
 using DeployDotNet.Models;
+using DeployDotNet.Providers;
 using DeployDotNet.Services;
 using Spectre.Console;
 using static DeployDotNet.Ui.UiHelpers;
@@ -25,7 +26,7 @@ public sealed class MainMenu(RemoteHost host)
         [Action.Export] = "Export sites to a file (configuration backup)",
         [Action.Import] = "Restore / import sites from a file",
         [Action.Services] = "Services: databases and Redis (install / uninstall)",
-        [Action.Provision] = "Provision server (nginx, .NET, firewall)",
+        [Action.Provision] = "Provision server (nginx, firewall, .NET, PHP/FrankenPHP)",
         [Action.ServerStatus] = "Server status",
         [Action.Disconnect] = "Switch server / Disconnect",
     };
@@ -43,7 +44,7 @@ public sealed class MainMenu(RemoteHost host)
                 case Action.List: await ListAsync(); break;
                 case Action.Add: await new AddSiteWizard(host, _registry).RunAsync(); break;
                 case Action.Services: await ServicesMenu.RunAsync(); break;
-                case Action.Update: await new UpdateSiteMenu(Sites, _registry, host.Profile.Name).RunAsync(); break;
+                case Action.Update: await new UpdateSiteMenu(Sites, _registry, new ServiceManager(host, _registry), host.Profile.Name).RunAsync(); break;
                 case Action.Remove: await RemoveAsync(); break;
                 case Action.Export: await ExportAsync(); break;
                 case Action.Import: await new ImportSitesUi(host, _registry).RunAsync(); break;
@@ -67,14 +68,14 @@ public sealed class MainMenu(RemoteHost host)
         }
 
         var table = new Table().Border(TableBorder.Rounded)
-            .AddColumns("Site", "Domains", "Branch", ".NET", "Port", "DB", "Redis", "HTTPS", "Release", "Last deploy");
+            .AddColumns("Site", "Domains", "Branch", "Type", "Port", "DB", "Redis", "HTTPS", "Release", "Last deploy");
         foreach (var s in sites)
         {
             table.AddRow(
                 Markup.Escape(s.Name),
                 Markup.Escape(string.Join(", ", s.Domains)),
                 Markup.Escape(s.Branch),
-                s.DotnetChannel,
+                Markup.Escape(SiteProviders.For(s).Describe(s)),
                 s.InternalPort.ToString(),
                 s.Database.ToString(),
                 s.UseRedis ? "yes" : "-",
@@ -106,13 +107,10 @@ public sealed class MainMenu(RemoteHost host)
     private async Task ProvisionAsync()
     {
         Header("Provisioning server");
-        var channels = AnsiConsole.Prompt(new MultiSelectionPrompt<string>()
-            .Title("Which .NET SDKs do you want to install?")
-            .AddChoices(ServerProvisioner.SupportedChannels)
-            .Select(ServerProvisioner.SupportedChannels[0]));
+        var runtimes = await RuntimeUi.AskAsync(_provisioner);
         if (!AnsiConsole.Confirm($"Provision {Markup.Escape(host.Profile.Host)}?")) return;
 
-        if (await UiHelpers.RunAsync("Provisioning", () => _provisioner.ProvisionAsync(channels))
+        if (await UiHelpers.RunAsync("Provisioning", () => _provisioner.ProvisionAsync(runtimes))
             && AnsiConsole.Confirm("Install a database or Redis now?", false))
         {
             await ServicesMenu.RunAsync();
@@ -129,8 +127,20 @@ public sealed class MainMenu(RemoteHost host)
         if (name == Back) return;
         var site = sites.First(s => s.Name == name);
 
-        AnsiConsole.MarkupLine($"[red]This deletes the service, the nginx configuration, the files in {site.Root} and the user {site.SystemUser}.[/]");
-        var dropDb = site.Database != DatabaseKind.None &&
+        var users = sites.Where(s => s.SharesWith == site.Name).Select(s => s.Name).ToList();
+        if (users.Count > 0)
+        {
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(string.Join(", ", users))} uses the data of {site.Name}: remove it first.[/]");
+            return;
+        }
+
+        AnsiConsole.MarkupLine($"[red]This deletes its services, the nginx configuration and the files in {site.Root}" +
+                               $"{(site.SharesWith is null ? $", and the user {site.SystemUser}" : "")}.[/]");
+        if (site.SharesWith is not null)
+            AnsiConsole.MarkupLine($"The database and the uploaded files belong to {Markup.Escape(site.SharesWith)}: they stay.");
+        if (SiteProviders.For(site).RedisKeyPrefixes(site).Count > 0)
+            AnsiConsole.MarkupLine("[red]Its sessions, cache and queued jobs in Redis are deleted too.[/]");
+        var dropDb = site.SharesWith is null && site.Database != DatabaseKind.None &&
                      AnsiConsole.Confirm($"Also delete the database [bold]{Markup.Escape(site.DatabaseName ?? "")}[/] ({site.Database})? [red]This cannot be undone[/]", false);
         var deleteCert = site.HttpsCertificateIssued && AnsiConsole.Confirm("Revoke/delete the Let's Encrypt certificate?", true);
 

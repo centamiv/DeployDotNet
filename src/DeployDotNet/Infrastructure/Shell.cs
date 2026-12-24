@@ -15,6 +15,10 @@ public static partial class Shell
     [GeneratedRegex(@"^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$")]
     public static partial Regex DomainRegex();
 
+    /// <summary>A plain word: environment names and the like.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,64}\z")]
+    public static partial Regex WordRegex();
+
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
     public static partial Regex EnvKeyRegex();
 
@@ -27,6 +31,31 @@ public static partial class Shell
 
     /// <summary>The configuration key an environment variable maps to (Smtp__Password → Smtp:Password).</summary>
     public static string ToConfigKey(string envKey) => envKey.Replace("__", ":");
+
+    /// <summary>
+    /// Splits a command line into arguments: single and double quotes group words, nothing else is
+    /// special. Null if a quote is not closed.
+    /// </summary>
+    public static List<string>? SplitArguments(string commandLine)
+    {
+        var arguments = new List<string>();
+        var current = new StringBuilder();
+        var inArgument = false;
+        char? quote = null;
+        foreach (var c in commandLine)
+        {
+            if (quote is not null)
+            {
+                if (c == quote) quote = null; else current.Append(c);
+            }
+            else if (c is '"' or '\'') { quote = c; inArgument = true; }
+            else if (!char.IsWhiteSpace(c)) { current.Append(c); inArgument = true; }
+            else if (inArgument) { arguments.Add(current.ToString()); current.Clear(); inArgument = false; }
+        }
+        if (quote is not null) return null;
+        if (inArgument) arguments.Add(current.ToString());
+        return arguments;
+    }
 
     /// <summary>Alphanumeric password: safe in connection strings, SQL literals and systemd env files.</summary>
     public static string GeneratePassword(int length = 32)

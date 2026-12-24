@@ -5,11 +5,11 @@ namespace DeployDotNet.Infrastructure;
 
 /// <summary>
 /// Bash scripts are embedded resources (Scripts/*.sh). Parameters are passed as
-/// shell-quoted variables prepended to the script body.
+/// shell-quoted variables prepended to the script body, after common.sh and any other include.
 /// </summary>
 public static class ScriptLibrary
 {
-    public static string Render(string name, IReadOnlyDictionary<string, string?>? variables = null)
+    public static string Render(string name, IReadOnlyDictionary<string, string?>? variables = null, params string[] includes)
     {
         var sb = new StringBuilder();
         sb.AppendLine("#!/usr/bin/env bash");
@@ -26,6 +26,7 @@ public static class ScriptLibrary
             }
         }
         sb.AppendLine(Load("common.sh"));
+        foreach (var include in includes) sb.AppendLine(Load(include));
         sb.AppendLine(Load(name));
         return sb.ToString();
     }
