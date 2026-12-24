@@ -1,16 +1,7 @@
-# Variables: SITE_ROOT SITE_USER BRANCH PROJECT_PATH DOTNET_CHANNEL PERSISTENT_FOLDERS
+# Variables: PROJECT_PATH DOTNET_CHANNEL, plus those of release-common.sh
 # Prints DD_RELEASE=<id> and DD_ENTRY=<dll> on success.
 
-SRC="$SITE_ROOT/src"
-cd "$SRC"
-
-log "Updating sources (${BRANCH})"
-as_login_user git fetch --prune origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
-as_login_user git checkout -B "$BRANCH" "origin/$BRANCH"
-as_login_user git reset --hard "origin/$BRANCH"
-as_login_user git clean -ffdx
-COMMIT="$(as_login_user git rev-parse --short HEAD)"
-RELEASE="$(date -u +%Y%m%d%H%M%S)-${COMMIT}"
+update_sources
 
 if [ ! -f "$PROJECT_PATH" ]; then
   echo "Projects in the repository:"
@@ -63,9 +54,7 @@ elif ! sdk_resolves; then
   log "Using .NET SDK $(run_dotnet --version) from ${EXTRA_DOTNET} (global.json)"
 fi
 
-BUILD_DIR="$SITE_ROOT/.build-$RELEASE"
-rm -rf "$BUILD_DIR"
-install -d -m 0755 -o "$LOGIN_USER" -g "$LOGIN_USER" "$BUILD_DIR"
+create_build_dir
 
 log "dotnet publish ${PROJECT_PATH} (Release)"
 run_dotnet publish "$PROJECT_PATH" -c Release -o "$BUILD_DIR" --nologo
@@ -80,38 +69,8 @@ else
   ENTRY="${RC[0]%.runtimeconfig.json}.dll"
 fi
 
-log "Staging release ${RELEASE}"
-TARGET="$SITE_ROOT/releases/$RELEASE"
-mv "$BUILD_DIR" "$TARGET"
-
-# Persistent folders: the release is read-only, so each one becomes a link to the same folder in
-# shared/, which the service may write and which survives deploys. The first time, whatever the
-# publish produced there (seed files) is copied into shared/; after that shared/ wins.
-SHARED="$SITE_ROOT/shared"
-for folder in ${PERSISTENT_FOLDERS:-}; do
-  case "/$folder/" in */../*|*/./*|//*) die "Invalid persistent folder: $folder" ;; esac
-  dest="$SHARED/$folder"
-  link="$TARGET/$folder"
-  if [ ! -d "$dest" ]; then
-    mkdir -p "$dest"
-    if [ -d "$link" ] && [ ! -L "$link" ]; then
-      cp -a "$link/." "$dest/"
-      log "Persistent folder ${folder}: created in shared/ with the published content"
-    else
-      log "Persistent folder ${folder}: created in shared/"
-    fi
-    # Every level created under shared/ belongs to the app user.
-    rel="$folder"
-    while [ -n "$rel" ] && [ "$rel" != "." ]; do
-      chown "$SITE_USER":"$SITE_USER" "$SHARED/$rel"; chmod 0750 "$SHARED/$rel"
-      rel="$(dirname "$rel")"
-    done
-    chown -R "$SITE_USER":"$SITE_USER" "$dest"
-  fi
-  rm -rf "$link"
-  mkdir -p "$(dirname "$link")"
-  ln -s "$dest" "$link"
-done
+stage_release
+link_persistent_folders
 # App files: owned by root, readable (not writable) by the app user.
 chown -R root:"$SITE_USER" "$TARGET"
 find "$TARGET" -type d -exec chmod 0750 {} +

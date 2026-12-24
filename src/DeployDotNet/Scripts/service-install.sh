@@ -1,37 +1,12 @@
 # Variables: SERVICE (PostgreSql|MariaDb|SqlServer|Redis), SVC_VERSION, SECRET (generated
-# admin password, used by SqlServer/Redis unless one already exists), MSSQL_PID, MEMORY_MB
+# admin password, used by SqlServer/Redis unless one already exists), MSSQL_PID, MEMORY_MB,
+# REDIS_POLICY (maxmemory-policy)
 
 # Not sourced: /etc/os-release defines VERSION and friends.
 CODENAME="$(. /etc/os-release && echo "$VERSION_CODENAME")"
 OS_VERSION="$(. /etc/os-release && echo "$VERSION_ID")"
 SECRETS_DIR=/etc/deploydotnet/secrets
 install -d -m 0700 "$SECRETS_DIR"
-install -d -m 0755 /etc/apt/keyrings
-
-# Downloads a signing key (armored or binary) into a dearmored keyring.
-fetch_key() { # url dest
-  local tmp; tmp="$(mktemp)"
-  curl -fsSL "$1" -o "$tmp"
-  if grep -q 'BEGIN PGP' "$tmp"; then gpg --dearmor --yes -o "$2" "$tmp"; else install -m 0644 "$tmp" "$2"; fi
-  chmod 0644 "$2"; rm -f "$tmp"
-}
-
-# Repositories added by this run are removed again if the run fails, so a bad source
-# never leaves apt broken (unattended-upgrades included).
-ADDED_SOURCES=()
-new_source() { # file: content on stdin
-  cat > "$1"; ADDED_SOURCES+=("$1")
-}
-cleanup_on_failure() {
-  local rc=$?
-  if [ "$rc" -ne 0 ] && [ "${#ADDED_SOURCES[@]}" -gt 0 ]; then
-    warn "Installation failed: removing the repositories that were added (${ADDED_SOURCES[*]})"
-    rm -f "${ADDED_SOURCES[@]}"
-    apt-get update -y >/dev/null 2>&1 || true
-  fi
-  exit "$rc"
-}
-trap cleanup_on_failure EXIT
 
 # Existing secret wins: reinstalling over kept data must keep working credentials.
 secret_value() { # file key
@@ -219,7 +194,7 @@ EOF
       echo "requirepass ${pw}"
       if [ "${MEMORY_MB:-0}" -gt 0 ]; then
         echo "maxmemory ${MEMORY_MB}mb"
-        echo "maxmemory-policy allkeys-lru"
+        echo "maxmemory-policy ${REDIS_POLICY:-allkeys-lru}"
       fi
     } > /etc/redis/deploydotnet.conf
     chown root:redis /etc/redis/deploydotnet.conf; chmod 0640 /etc/redis/deploydotnet.conf

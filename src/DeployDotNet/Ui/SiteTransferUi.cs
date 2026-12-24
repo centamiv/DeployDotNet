@@ -1,5 +1,6 @@
 using DeployDotNet.Infrastructure;
 using DeployDotNet.Models;
+using DeployDotNet.Providers;
 using DeployDotNet.Services;
 using Spectre.Console;
 using static DeployDotNet.Ui.UiHelpers;
@@ -14,7 +15,7 @@ public static class ExportSitesUi
         Header(sites.Count == 1 ? $"Export {sites[0].Name}" : $"Export {sites.Count} sites");
         AnsiConsole.MarkupLine("The file holds the configuration of the sites, to restore them on this server or on another one. " +
                                "It does [bold]not[/] hold database data, deploy keys (each server generates new ones) " +
-                               "or the database and Redis connection strings (they are recreated on restore).");
+                               "or the database, Redis and password protection credentials (they are recreated on restore).");
         var includeEnv = AnsiConsole.Confirm(
             "Include environment variables and secrets? [yellow](they are stored in clear text)[/]", true);
 
@@ -45,6 +46,9 @@ public static class ExportSitesUi
             AnsiConsole.MarkupLine("[yellow]The file holds secrets in clear text: only your user can read it, keep it somewhere safe.[/]");
         if (sites.Any(s => s.Database != DatabaseKind.None))
             AnsiConsole.MarkupLine("[grey]Database data is not in the file: move it with a dump (pg_dump, mariadb-dump, SQL Server backup).[/]");
+        var folders = sites.Where(s => s.PersistentFolders.Count > 0 || SiteProviders.For(s).BuiltInPersistentFolders.Count > 0).ToList();
+        if (folders.Count > 0)
+            AnsiConsole.MarkupLine($"[grey]Neither are the files of the persistent folders: copy {Markup.Escape(string.Join(", ", folders.Select(s => s.SharedPath)))} from the server.[/]");
     }
 }
 
@@ -71,26 +75,39 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
         if (selected.Count == 0) { AnsiConsole.MarkupLine("[yellow]No site selected.[/]"); return; }
 
         selected = await EnsureServicesAsync(selected);
-        selected = await EnsureDotnetAsync(selected);
+        selected = await EnsureRuntimesAsync(selected);
         if (selected.Count == 0) return;
-        var sites = selected.Select(e => (Site: SiteTransfer.ForImport(e.Site), e.Environment)).ToList();
+        var sites = selected.Select(e => (Site: SiteTransfer.ForImport(e.Site), e.Environment))
+            .OrderBy(s => s.Site.SharesWith is not null).ToList(); // after the sites whose data they use
         AcceptLetsEncryptTerms(sites.Select(s => s.Site).ToList());
 
         var manager = new SiteManager(host, registry);
         var results = new List<(string Name, string Outcome)>();
         foreach (var (site, env) in sites)
         {
+            var exportedName = site.Name;
             if (!await ReviewAsync(site, env))
             {
                 results.Add((site.Name, "[grey]skipped[/]"));
                 continue;
             }
+            foreach (var (other, _) in sites.Where(s => s.Site.SharesWith == exportedName)) other.SharesWith = site.Name;
             if (!await DeployKeyUi.PrepareForCreateAsync(manager, site, host.Profile.Name))
             {
                 results.Add((site.Name, "[yellow]cancelled (deploy key)[/]"));
                 continue;
             }
-            var ok = await UiHelpers.RunAsync($"Restoring {site.Name}", () => manager.CreateAsync(site, env));
+            string? accessPassword = null;
+            if (site.Access is not null)
+            {
+                AnsiConsole.MarkupLine($"{Markup.Escape(site.Name)} is password protected (user [bold]{Markup.Escape(site.Access.User)}[/]): the file does not hold the password, choose one.");
+                accessPassword = AccessUi.AskPassword();
+            }
+            var ok = await UiHelpers.RunAsync($"Restoring {site.Name}", async () =>
+            {
+                if (accessPassword is not null) await manager.WriteAccessFileAsync(site, accessPassword);
+                await manager.CreateAsync(site, env);
+            });
             results.Add((site.Name, ok ? "[green]restored[/]" : "[red]error: see above[/]"));
         }
 
@@ -122,7 +139,7 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
     private static void ShowTable(SiteExportFile file, HashSet<string> existing)
     {
         var table = new Table().Border(TableBorder.Rounded)
-            .AddColumns("Site", "Domains", "Repository", ".NET", "DB", "Redis", "HTTPS", "Variables", "On this server");
+            .AddColumns("Site", "Domains", "Repository", "Type", "DB", "Redis", "HTTPS", "Variables", "On this server");
         foreach (var e in file.Sites)
         {
             var s = e.Site;
@@ -130,7 +147,7 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
                 Markup.Escape(s.Name),
                 Markup.Escape(string.Join(", ", s.Domains)),
                 Markup.Escape($"{s.RepositoryUrl} ({s.Branch})"),
-                s.DotnetChannel,
+                Markup.Escape(SiteProviders.For(s).Describe(s)),
                 s.Database == DatabaseKind.None ? "-" : s.Database.ToString(),
                 s.UseRedis ? "yes" : "-",
                 s.EnableHttps ? "yes" : "no",
@@ -194,27 +211,13 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
     private static bool Uses(SiteDefinition s, ServiceKind kind) =>
         kind == ServiceKind.Redis ? s.UseRedis : s.Database != DatabaseKind.None && DatabaseService(s.Database) == kind;
 
-    /// <summary>The .NET SDKs the selected sites build with: offered for install via provisioning.</summary>
-    private async Task<List<ExportedSite>> EnsureDotnetAsync(List<ExportedSite> selected)
+    /// <summary>The runtimes the selected sites build with: offered for install via provisioning.</summary>
+    private async Task<List<ExportedSite>> EnsureRuntimesAsync(List<ExportedSite> selected)
     {
-        var r = await host.RunAsync("dotnet --list-sdks 2>/dev/null | awk '{print $1}' || true", stream: false);
-        var installed = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(v => string.Join('.', v.Split('.').Take(2))).ToHashSet();
-        var missing = selected.Select(e => e.Site.DotnetChannel).Distinct().Where(c => !installed.Contains(c)).ToList();
-        if (missing.Count == 0) return selected;
-
-        var list = string.Join(", ", missing.Select(c => ".NET " + c));
-        AnsiConsole.MarkupLine($"[yellow]This server is missing the {list} SDK.[/]");
-        if (AnsiConsole.Confirm($"Run provisioning to install {list}?", true)
-            && await UiHelpers.RunAsync("Provisioning", () => new ServerProvisioner(host).ProvisionAsync(missing)))
-        {
-            return selected;
-        }
-
-        var skipped = selected.Where(e => missing.Contains(e.Site.DotnetChannel)).ToList();
-        foreach (var e in skipped)
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(e.Site.Name)} will not be restored: .NET {e.Site.DotnetChannel} is missing.[/]");
-        return selected.Except(skipped).ToList();
+        var blocked = await RuntimeUi.EnsureAsync(host, selected.Select(e => e.Site).ToList());
+        foreach (var name in blocked)
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(name)} will not be restored: its runtime is missing.[/]");
+        return selected.Where(e => !blocked.Contains(e.Site.Name)).ToList();
     }
 
     private static void AcceptLetsEncryptTerms(List<SiteDefinition> sites)
@@ -245,16 +248,18 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
         while (true)
         {
             var others = await registry.ListAsync();
-            site.InternalPort = await registry.AllocatePortAsync();
+            await registry.AssignPortsAsync(site);
 
             var problems = new List<string>();
             if (others.Any(o => o.Name == site.Name))
                 problems.Add($"a site named {site.Name} already exists: change the name (or remove the existing site)");
+            if (site.SharesWith is not null && others.All(o => o.Name != site.SharesWith))
+                problems.Add($"it uses the data of {site.SharesWith}, which is not on this server: restore that site first");
             foreach (var o in others)
             {
                 var shared = o.Domains.Intersect(site.Domains).ToList();
                 if (shared.Count > 0) problems.Add($"{string.Join(", ", shared)} is already used by {o.Name}");
-                if (site.Database != DatabaseKind.None && o.Database == site.Database &&
+                if (site.SharesWith is null && site.Database != DatabaseKind.None && o.Database == site.Database &&
                     (o.DatabaseName == site.DatabaseName || o.DatabaseUser == site.DatabaseUser))
                     problems.Add($"database {site.DatabaseName} / user {site.DatabaseUser} is already used by {o.Name}");
             }
@@ -263,8 +268,8 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
             AnsiConsole.Write(new Panel(AddSiteWizard.Summary(site)).Header("Summary").Border(BoxBorder.Rounded));
             AnsiConsole.MarkupLine(env is null
                 ? "Environment variables: [yellow]not included in the file[/] (add them later from 'Environment variables / secrets')."
-                : $"Environment variables: {env.Count} from the file{(env.Count > 0 ? ": " + Markup.Escape(string.Join(", ", env.Keys.Select(Shell.ToConfigKey))) : "")}.");
-            if (site.Database != DatabaseKind.None)
+                : $"Environment variables: {env.Count} from the file{(env.Count > 0 ? ": " + Markup.Escape(string.Join(", ", env.Keys.Select(k => SiteUis.For(site).ToAppKey(k) ?? k))) : "")}.");
+            if (site.SharesWith is null && site.Database != DatabaseKind.None)
                 AnsiConsole.MarkupLine($"[grey]Database: if {Markup.Escape(site.DatabaseName ?? "")} already exists on this server it is reused " +
                                        "(with a new password), otherwise it is created empty.[/]");
             foreach (var p in problems) AnsiConsole.MarkupLine($"[red]✘ {Markup.Escape(p)}[/]");
@@ -272,7 +277,7 @@ public sealed class ImportSitesUi(RemoteHost host, SiteRegistry registry)
             var choices = new List<string>();
             if (problems.Count == 0) choices.Add(restore);
             choices.AddRange([rename, domains]);
-            if (site.Database != DatabaseKind.None) choices.Add(database);
+            if (site.SharesWith is null && site.Database != DatabaseKind.None) choices.Add(database);
             choices.Add(skip);
 
             switch (Choose("Action", choices))

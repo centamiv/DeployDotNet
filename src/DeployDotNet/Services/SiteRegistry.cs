@@ -29,17 +29,34 @@ public sealed class SiteRegistry(RemoteHost host)
     public Task SaveAsync(SiteDefinition site, CancellationToken ct = default) =>
         host.WriteFileAsync(site.ManifestPath, JsonSerializer.Serialize(site, Json.Options), "0644", "root:root", ct);
 
-    /// <summary>First free loopback port starting at 5000, not used by other sites nor already listening.</summary>
-    public async Task<int> AllocatePortAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Gives the site the loopback ports it needs: the first free ones from 5000 up, not used by other sites
+    /// nor already listening.
+    /// </summary>
+    /// <param name="keepExisting">Assign only the ports still missing (a feature turned on later).</param>
+    public async Task AssignPortsAsync(SiteDefinition site, bool keepExisting = false, CancellationToken ct = default)
     {
-        var used = (await ListAsync(ct)).Select(s => s.InternalPort).ToHashSet();
+        var used = (await ListAsync(ct)).Where(s => s.Name != site.Name).SelectMany(s => s.UsedPorts).ToHashSet();
+        if (keepExisting) used.UnionWith(site.UsedPorts);
         var listening = await host.RunAsync("ss -Hltn | awk '{print $4}' | sed 's/.*://'", stream: false, ct: ct);
         foreach (var line in listening.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             if (int.TryParse(line.Trim(), out var p)) used.Add(p);
         }
-        var port = 5000;
-        while (used.Contains(port)) port++;
-        return port;
+
+        site.InternalPort = Assign(site.InternalPort);
+        if (site.Laravel is { } laravel)
+        {
+            laravel.ReverbPort = laravel.Reverb ? Assign(laravel.ReverbPort) : 0;
+            laravel.NightwatchPort = laravel.Nightwatch ? Assign(laravel.NightwatchPort) : 0;
+        }
+
+        int Assign(int current)
+        {
+            if (keepExisting && current > 0) return current;
+            var port = 5000;
+            while (!used.Add(port)) port++;
+            return port;
+        }
     }
 }

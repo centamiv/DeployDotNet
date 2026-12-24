@@ -18,7 +18,7 @@ if (args is ["--help" or "-h"])
 {
     Console.WriteLine($"""
         deploydotnet {version}
-        Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu VPSs.
+        Provisioning and deployment of ASP.NET Core / Blazor and Laravel apps on Ubuntu VPSs.
 
         Usage: deploydotnet             starts the interactive menu
                deploydotnet --version   shows the version
@@ -30,7 +30,7 @@ if (args is ["--help" or "-h"])
 }
 
 AnsiConsole.Write(new FigletText("DeployDotNet").Color(Color.DeepSkyBlue1));
-AnsiConsole.MarkupLine($"[grey]Provisioning and deployment of ASP.NET Core / Blazor apps on Ubuntu (nginx + systemd) — v{Markup.Escape(version)}[/]\n");
+AnsiConsole.MarkupLine($"[grey]Provisioning and deployment of ASP.NET Core / Blazor and Laravel apps on Ubuntu (nginx + systemd) — v{Markup.Escape(version)}[/]\n");
 
 var store = new ConfigStore();
 var selection = new ServerSelectionMenu(store);

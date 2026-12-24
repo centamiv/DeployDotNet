@@ -3,33 +3,32 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using DeployDotNet.Infrastructure;
 using DeployDotNet.Models;
+using DeployDotNet.Providers;
 
 namespace DeployDotNet.Services;
 
 /// <summary>Export of site configurations to a local JSON file, and their validation on import.</summary>
 public static partial class SiteTransfer
 {
-    /// <summary>Connection strings the tool generates on the server: never exported, recreated on import.</summary>
-    public static readonly IReadOnlySet<string> ManagedEnvKeys =
-        new HashSet<string>(StringComparer.Ordinal) { SiteManager.ConnectionStringKey, ServiceManager.RedisConnectionStringKey };
-
     public static async Task<SiteExportFile> ExportAsync(
-        SiteManager manager, IEnumerable<SiteDefinition> sites, bool includeEnvironment, string server, CancellationToken ct = default)
+        SiteManager manager, IReadOnlyList<SiteDefinition> sites, bool includeEnvironment, string server, CancellationToken ct = default)
     {
         var file = new SiteExportFile
         {
             Server = server,
+            FormatVersion = SiteExportFile.VersionFor(sites),
             ToolVersion = typeof(SiteTransfer).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
         };
         foreach (var site in sites)
         {
+            var managed = SiteProviders.For(site).ManagedEnvKeys(site);
             SortedDictionary<string, string>? env = null;
             if (includeEnvironment)
             {
                 env = new SortedDictionary<string, string>(StringComparer.Ordinal);
                 foreach (var (k, v) in await manager.ReadEnvAsync(site, ct))
-                    if (!ManagedEnvKeys.Contains(k)) env[k] = v;
+                    if (!managed.Contains(k)) env[k] = v;
             }
             file.Sites.Add(new ExportedSite { Site = site, Environment = env });
         }
@@ -98,9 +97,6 @@ public static partial class SiteTransfer
             yield return "invalid domains";
         if (!IsValidRepositoryUrl(s.RepositoryUrl)) yield return "invalid repository URL";
         if (!GitRefRegex().IsMatch(s.Branch ?? "") || s.Branch!.Contains("..")) yield return "invalid branch";
-        if (!Ui.AddSiteWizard.IsValidProjectPath(s.ProjectPath ?? "")) yield return "invalid .csproj path";
-        if (!ServerProvisioner.SupportedChannels.Contains(s.DotnetChannel)) yield return $".NET {s.DotnetChannel} not supported";
-        if (!WordRegex().IsMatch(s.AspNetCoreEnvironment ?? "")) yield return "invalid ASPNETCORE_ENVIRONMENT";
         if (!HealthPathRegex().IsMatch(s.HealthCheckPath ?? "")) yield return "invalid health check path";
         if (s.KeepReleases is < 2 or > 50) yield return "invalid number of releases to keep (2-50)";
         if (s.PersistentFolders is { } pf && (pf.Count > PersistentFolder.Max || !pf.All(PersistentFolder.IsValid) || PersistentFolder.Overlap(pf)))
@@ -109,6 +105,12 @@ public static partial class SiteTransfer
         if (s.Database != DatabaseKind.None && (!IsValidDbIdentifier(s.DatabaseName) || !IsValidDbIdentifier(s.DatabaseUser)))
             yield return "invalid database name or user";
         if (s.EnableHttps && !EmailRegex().IsMatch(s.LetsEncryptEmail ?? "")) yield return "invalid Let's Encrypt email";
+
+        if (s.SharesWith is { } owner && (!Shell.SlugRegex().IsMatch(owner) || owner == s.Name)) yield return "invalid site to share data with";
+        if (s.Access is { } access && !access.IsValid()) yield return "invalid password protection";
+
+        if (SiteProviders.All.FirstOrDefault(p => p.Kind == s.Kind) is not { } provider) yield return "unknown site type";
+        else foreach (var problem in provider.Validate(s)) yield return problem;
 
         foreach (var (k, v) in env ?? new Dictionary<string, string>())
         {
@@ -129,25 +131,31 @@ public static partial class SiteTransfer
     /// The definition to create from an exported one: same configuration, none of the state of the
     /// old server (release, port, certificate).
     /// </summary>
-    public static SiteDefinition ForImport(SiteDefinition s) => new()
+    public static SiteDefinition ForImport(SiteDefinition s)
     {
-        Name = s.Name,
-        Domains = [.. s.Domains.Select(d => d.ToLowerInvariant()).Distinct()],
-        RepositoryUrl = s.RepositoryUrl,
-        Branch = s.Branch,
-        ProjectPath = s.ProjectPath,
-        DotnetChannel = s.DotnetChannel,
-        AspNetCoreEnvironment = s.AspNetCoreEnvironment,
-        HealthCheckPath = s.HealthCheckPath,
-        KeepReleases = s.KeepReleases,
-        PersistentFolders = [.. s.PersistentFolders ?? []],
-        Database = s.Database,
-        DatabaseName = s.Database == DatabaseKind.None ? null : s.DatabaseName,
-        DatabaseUser = s.Database == DatabaseKind.None ? null : s.DatabaseUser,
-        UseRedis = s.UseRedis,
-        EnableHttps = s.EnableHttps,
-        LetsEncryptEmail = s.LetsEncryptEmail,
-    };
+        var site = new SiteDefinition
+        {
+            Name = s.Name,
+            Domains = [.. s.Domains.Select(d => d.ToLowerInvariant()).Distinct()],
+            RepositoryUrl = s.RepositoryUrl,
+            Branch = s.Branch,
+            Kind = s.Kind,
+            SharesWith = s.SharesWith,
+            ProjectPath = s.ProjectPath,
+            HealthCheckPath = s.HealthCheckPath,
+            KeepReleases = s.KeepReleases,
+            PersistentFolders = [.. s.PersistentFolders ?? []],
+            Database = s.Database,
+            DatabaseName = s.Database == DatabaseKind.None ? null : s.DatabaseName,
+            DatabaseUser = s.Database == DatabaseKind.None ? null : s.DatabaseUser,
+            UseRedis = s.UseRedis,
+            EnableHttps = s.EnableHttps,
+            LetsEncryptEmail = s.LetsEncryptEmail,
+            Access = s.Access is null ? null : new AccessProtection { User = s.Access.User, OpenPaths = [.. s.Access.OpenPaths] },
+        };
+        SiteProviders.For(s).CopySettings(s, site);
+        return site;
+    }
 
     /// <summary>Default file name: deploydotnet-&lt;what&gt;-&lt;date&gt;.json in the user's home folder.</summary>
     public static string DefaultPath(string what) =>
@@ -170,9 +178,6 @@ public static partial class SiteTransfer
 
     [GeneratedRegex(@"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")]
     private static partial Regex GitRefRegex();
-
-    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,64}$")]
-    private static partial Regex WordRegex();
 
     [GeneratedRegex(@"^/[A-Za-z0-9._~/?=&%-]{0,200}$")]
     private static partial Regex HealthPathRegex();

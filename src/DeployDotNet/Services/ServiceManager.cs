@@ -6,8 +6,6 @@ namespace DeployDotNet.Services;
 /// <summary>Install / uninstall server-wide services (databases, cache).</summary>
 public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
 {
-    public const string RedisConnectionStringKey = "ConnectionStrings__Redis";
-
     public static string DisplayName(ServiceKind kind) => kind switch
     {
         ServiceKind.PostgreSql => "PostgreSQL",
@@ -59,6 +57,20 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
         ("Enterprise", "Enterprise — requires a license"),
     ];
 
+    private const string RedisConf = "/etc/redis/deploydotnet.conf";
+
+    /// <summary>True if Redis, when full, evicts keys without an expiry too: queued jobs are among them.</summary>
+    public async Task<bool> RedisMayEvictJobsAsync(CancellationToken ct = default) =>
+        (await host.RunAsync($"grep -q '^maxmemory-policy allkeys' {RedisConf}", sudo: true, stream: false, ct: ct)).Success;
+
+    /// <summary>Lets Redis evict only keys with an expiry, and restarts it.</summary>
+    public async Task ProtectRedisQueuesAsync(CancellationToken ct = default)
+    {
+        var r = await host.RunAsync(
+            $"sed -i 's/^maxmemory-policy .*/maxmemory-policy volatile-lru/' {RedisConf} && systemctl restart redis-server", sudo: true, ct: ct);
+        if (!r.Success) throw new RemoteCommandException("Updating the Redis configuration failed", r);
+    }
+
     public static DatabaseKind? AsDatabase(ServiceKind kind) => kind switch
     {
         ServiceKind.PostgreSql => DatabaseKind.PostgreSql,
@@ -89,7 +101,7 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
         return states;
     }
 
-    public async Task InstallAsync(ServiceKind kind, string version, string? sqlServerEdition = null, int memoryLimitMb = 0, CancellationToken ct = default)
+    public async Task InstallAsync(ServiceKind kind, string version, string? sqlServerEdition = null, int memoryLimitMb = 0, bool redisForQueues = false, CancellationToken ct = default)
     {
         var script = ScriptLibrary.Render("service-install.sh", new Dictionary<string, string?>
         {
@@ -98,7 +110,9 @@ public sealed class ServiceManager(RemoteHost host, SiteRegistry registry)
             ["SECRET"] = Shell.GeneratePassword(),
             ["MSSQL_PID"] = sqlServerEdition ?? "Express",
             ["MEMORY_MB"] = memoryLimitMb.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
+            // volatile-lru never evicts keys without an expiry, such as queued jobs.
+            ["REDIS_POLICY"] = redisForQueues ? "volatile-lru" : "allkeys-lru",
+        }, "apt-sources.sh");
         var result = await host.RunScriptAsync(script, ct: ct);
         if (!result.Success) throw new RemoteCommandException($"Installing {DisplayName(kind)} failed", result);
     }
