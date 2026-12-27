@@ -18,6 +18,8 @@ public sealed class LaravelSiteUi : ISiteUi
     public string PersistentFoldersHelp =>
         "The storage folder is always kept. Add here any other folder the app writes to (e.g. public/uploads), relative to the app.";
 
+    public string? UploadParent(SiteDefinition site) => "storage/app/private";
+
     // -------------------------------------------------------------- new site
 
     public void AskProject(SiteDefinition site)

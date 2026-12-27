@@ -175,6 +175,39 @@ public sealed class RemoteHost : IDisposable
         return path;
     }
 
+    /// <summary>
+    /// Uploads a folder as a compressed archive to a private file in the login user's home. Returns the remote path:
+    /// the caller deletes it.
+    /// </summary>
+    /// <param name="progress">Called with the bytes sent and the total.</param>
+    public async Task<string> UploadArchiveAsync(FolderArchive folder, Action<long, long>? progress = null, CancellationToken ct = default)
+    {
+        // A local file first: the SFTP client is fast only when it reads from a stream by itself.
+        await using var archive = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
+            81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+        await folder.WriteAsync(archive, ct);
+        archive.Position = 0;
+        var total = archive.Length;
+
+        var path = await UploadPrivateAsync("", ".tar.gz", ct);
+        try
+        {
+            await Task.Run(() => _sftp.UploadFile(archive, path, canOverride: true, sent => progress?.Invoke((long)sent, total)), ct);
+        }
+        catch
+        {
+            DeleteUploaded(path);
+            throw;
+        }
+        return path;
+    }
+
+    /// <summary>Deletes a file of the login user, if it is still there.</summary>
+    public void DeleteUploaded(string path)
+    {
+        try { _sftp.DeleteFile(path); } catch (Exception) { /* best effort */ }
+    }
+
     /// <summary>Writes a file as root with the given owner and mode (atomic replace).</summary>
     public async Task WriteFileAsync(string remotePath, string content, string mode = "0644", string owner = "root:root", CancellationToken ct = default)
     {
@@ -204,7 +237,7 @@ public sealed class RemoteHost : IDisposable
         return result.Output;
     }
 
-    private static string ExpandHome(string path) =>
+    internal static string ExpandHome(string path) =>
         path.StartsWith("~/", StringComparison.Ordinal)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path[2..])
             : path;

@@ -22,6 +22,9 @@ public interface ISiteUi
     /// <summary>Help shown before asking for the persistent folders.</summary>
     string PersistentFoldersHelp { get; }
 
+    /// <summary>Where an uploaded folder goes unless the user says otherwise, relative to the app; null for no preference.</summary>
+    string? UploadParent(SiteDefinition site);
+
     /// <summary>New site: what to build and how.</summary>
     void AskProject(SiteDefinition site);
 

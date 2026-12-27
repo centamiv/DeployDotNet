@@ -487,6 +487,45 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             active is { Length: > 0 } && active.Contains("/.ssh/deploydotnet/", StringComparison.Ordinal));
     }
 
+    // --------------------------------------------------------------- files
+
+    /// <summary>The persistent folder that is, or contains, this path relative to the app; null if there is none.</summary>
+    public static string? PersistentFolderOf(SiteDefinition site, string path) =>
+        SiteProviders.For(site).BuiltInPersistentFolders.Concat(site.PersistentFolders)
+            .FirstOrDefault(f => $"{path}/".StartsWith(f + "/", StringComparison.Ordinal));
+
+    /// <summary>Copies the content of a local folder into the site's shared folder, owned by the app's user.</summary>
+    /// <param name="destination">Relative to the shared folder (and to the app, inside a persistent folder).</param>
+    /// <param name="overwrite">Replace files with the same name; otherwise they are kept.</param>
+    public async Task UploadFolderAsync(SiteDefinition site, FolderArchive folder, string destination, bool overwrite,
+        Action<long, long>? progress = null, CancellationToken ct = default)
+    {
+        if (!PersistentFolder.IsValid(destination)) throw new InvalidOperationException($"Invalid destination: {destination}");
+
+        string archive;
+        try { archive = await host.UploadArchiveAsync(folder, progress, ct); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Reading the local folder failed: {ex.Message}", ex);
+        }
+        try
+        {
+            await RunOrThrow("site-upload.sh", "Upload failed", ct, new()
+            {
+                ["SITE_USER"] = site.SystemUser,
+                ["SHARED_PATH"] = site.SharedPath,
+                ["ARCHIVE"] = archive,
+                ["DESTINATION"] = destination,
+                ["PERSISTENT_FOLDER"] = PersistentFolderOf(site, destination),
+                ["OVERWRITE"] = overwrite ? "1" : "0",
+            });
+        }
+        finally
+        {
+            host.DeleteUploaded(archive);
+        }
+    }
+
     // --------------------------------------------------------------- remove
 
     public async Task RemoveAsync(SiteDefinition site, bool dropDatabase, bool deleteCertificate, CancellationToken ct = default)

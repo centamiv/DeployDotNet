@@ -4,6 +4,13 @@ All notable changes to DeployDotNet are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- *Upload a local folder* from the site menu: copies a folder of your computer, subfolders included, into the site's
+  persistent files (e.g. images for a seeder).
+
 ## [1.5.0] - 2026-12-24
 
 ### Added

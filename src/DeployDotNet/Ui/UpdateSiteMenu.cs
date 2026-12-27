@@ -10,7 +10,7 @@ namespace DeployDotNet.Ui;
 
 public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, ServiceManager services, string serverName)
 {
-    private enum Action { Deploy, Rollback, Restart, Status, Env, Settings, Domains, Access, Branch, DeployKey, Https, RegenerateConfig, Export, Back }
+    private enum Action { Deploy, Rollback, Restart, Status, Env, Upload, Settings, Domains, Access, Branch, DeployKey, Https, RegenerateConfig, Export, Back }
 
     private static readonly Dictionary<Action, string> Labels = new()
     {
@@ -19,6 +19,7 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, S
         [Action.Restart] = "Restart",
         [Action.Status] = "Status and logs",
         [Action.Env] = "Environment variables / secrets",
+        [Action.Upload] = "Upload a local folder",
         [Action.Settings] = "Settings (project, runtime, environment, health check)",
         [Action.Domains] = "Domains (add, change, remove)",
         [Action.Access] = "Password protection",
@@ -153,6 +154,7 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, S
                     await StatusAsync(site);
                     break;
                 case Action.Env: await EditEnvAsync(site); break;
+                case Action.Upload: await UploadFolderUi.RunAsync(manager, site); break;
                 case Action.Settings: await EditSettingsAsync(site); break;
                 case Action.Domains: await DomainsAsync(site); break;
                 case Action.Access: await AccessUi.RunAsync(manager, site); break;

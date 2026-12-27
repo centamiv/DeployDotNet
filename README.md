@@ -260,6 +260,7 @@ If something goes wrong (e.g. a wrong `.csproj` path), the site stays registered
 | Seed the database (Laravel) | runs all the seeders, one of them, or starts over (`migrate:fresh --seed`, after typing the site name) |
 | Run an artisan command (Laravel) | runs it in the active release |
 | Environment variables / secrets | adds, changes and removes variables; saves and restarts |
+| Upload a local folder | copies a folder of your computer, subfolders included, into the site's persistent files (see [Uploading files](#uploading-files)) |
 | Settings | `.csproj` project (chosen from those in the repository), .NET channel, `ASPNETCORE_ENVIRONMENT`; for Laravel the app folder, `APP_ENV`, server mode, migrations and Composer dev packages; persistent folders, health check path, number of releases to keep |
 | Domains | adds, changes or removes the site's domains: rewrites nginx and, if the site already has a certificate, checks DNS and renews it for the new domains |
 | Password protection | puts a username and password in front of the site, changes them, or takes them away (see [Password protection](#password-protection)) |
@@ -268,6 +269,20 @@ If something goes wrong (e.g. a wrong `.csproj` path), the site stays registered
 | Enable / renew HTTPS | checks DNS and requests the certificate from Let's Encrypt |
 | Regenerate configuration | rewrites the systemd service and nginx from the current templates and restarts (useful after updating the tool) |
 | Export configuration to a file | saves the site's configuration to a JSON file, to restore or move it |
+
+### Uploading files
+
+**Manage site → Upload a local folder** copies files that are not in the repository, such as images for a seeder
+or existing uploads, from your computer to the server:
+
+- the **content** of the local folder goes to the destination you choose, relative to the app, and lands in
+  `/var/www/<site>/shared/<destination>`: no deploy is needed, and the files survive the next ones;
+- if the destination is in a persistent folder (`storage` for Laravel, or those in **Settings**), the app also
+  finds the files at that path inside its own folder; otherwise only at the full path above;
+- for Laravel the proposed destination is `storage/app/private/<folder>`, which the code reads with
+  `storage_path('app/private/<folder>')`. Files in `storage/app/public` can be downloaded by anyone;
+- files with the same name are replaced or kept, as you choose; other files on the server are never deleted;
+- the files belong to the site's user. Symbolic links, `.DS_Store`, `Thumbs.db` and `desktop.ini` are skipped.
 
 ### Deploy keys
 

@@ -16,6 +16,8 @@ public sealed class DotNetSiteUi : ISiteUi
     public string WithoutDatabase(SiteDefinition site) => "None";
     public string PersistentFoldersHelp => "Folders the app writes to (e.g. App_Data for SQLite, wwwroot/uploads), relative to the app.";
 
+    public string? UploadParent(SiteDefinition site) => site.PersistentFolders.FirstOrDefault();
+
     public void AskProject(SiteDefinition site)
     {
         site.ProjectPath = Ask("Path of the .csproj in the repo (e.g. src/Web/Web.csproj):",
