@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Site settings for what an app needs from the server: **Ubuntu packages** and **PostgreSQL extensions** (e.g.
+  `postgis`), installed at every deploy if missing, and **Largest upload**, which raises the limit of nginx and, for
+  Laravel, of PHP for that site only.
 - *Upload a local folder* from the site menu: copies a folder of your computer, subfolders included, into the site's
   persistent files (e.g. images for a seeder).
 
