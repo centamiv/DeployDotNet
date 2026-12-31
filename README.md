@@ -35,6 +35,7 @@ plus release-based deploys with a health check and automatic rollback.
 - [HTTPS and DNS](#https-and-dns)
 - [Deploy and rollback](#deploy-and-rollback)
 - [Exporting, restoring and moving sites](#exporting-restoring-and-moving-sites)
+- [Backups](#backups)
 - [Server layout](#server-layout)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
@@ -243,6 +244,7 @@ If something goes wrong (e.g. a wrong `.csproj` path), the site stays registered
 | Remove site | deletes services, nginx configuration, files and user; for Laravel, also its keys in Redis (sessions, cache, queued jobs); asks whether to delete the database and certificate too; to be safe, you have to type the site name |
 | Export sites to a file | saves the configuration of the chosen sites to a JSON file (see [Exporting, restoring and moving sites](#exporting-restoring-and-moving-sites)) |
 | Restore / import sites from a file | recreates on this server the chosen sites of an export file |
+| Backups | daily encrypted backups of databases and files to another place, verification and restore (see [Backups](#backups)) |
 | Services | installs and uninstalls PostgreSQL, MariaDB, SQL Server and Redis (see below) |
 | Provision server | installs / updates the base software, .NET and PHP |
 | Server status | operating system, uptime, disk, RAM, nginx, .NET and PHP versions, database and Redis state |
@@ -668,7 +670,7 @@ later on the same server (for example after removing them) or on another server.
 
 | In the file | Not in the file |
 | --- | --- |
-| name, domains, repository and branch, project, type and its settings (.NET channel, Laravel processes...), environment, persistent folders, health check, releases to keep | database data (move it with a dump), content of persistent folders (copy `/var/www/<site>/shared`) |
+| name, domains, repository and branch, project, type and its settings (.NET channel, Laravel processes...), environment, persistent folders, health check, releases to keep | database data (see [Backups](#backups), or move it with a dump), content of persistent folders (copy `/var/www/<site>/shared`) |
 | database used with its name and user, use of Redis | passwords and connection strings of the database and Redis: they are recreated |
 | HTTPS and Let's Encrypt email | deploy keys: each server generates new ones |
 | environment variables and secrets, if you choose to include them | internal port, releases, certificates |
@@ -705,6 +707,50 @@ not delete it when removing the site), with a new password; on another server it
 
 ---
 
+## Backups
+
+**Backups** in the main menu makes a daily, encrypted copy of the whole server with [restic](https://restic.net):
+
+- a dump of every PostgreSQL and MariaDB database used by a site;
+- each site's persistent files (`/var/www/<site>/shared`, without Laravel's caches and logs);
+- `/etc/deploydotnet`: site descriptions, environment variables and secrets, `APP_KEY` included, and
+  `/var/lib/deploydotnet` (.NET Data Protection keys).
+
+Redis (sessions, cache, queued jobs) and SQL Server databases are **not** included: with a SQL Server site the run
+is reported as failed.
+
+**Configure.** Choose a destination **away from the server**: S3-compatible object storage, or an SFTP server or
+storage box (the tool shows the public key to authorize there). A folder of the server is offered for trials only.
+The tool generates the **backup password** and shows it once: keep it outside the server, in a password manager.
+Without it nobody can read the backups. Then choose how many daily, weekly and monthly copies to keep, the time,
+and optionally an address to call after each good backup (for example of [Healthchecks.io](https://healthchecks.io)),
+which warns you when a night is missed. A failed run does not call it.
+
+**Verify.** *Verify a backup* checks the repository, restores the dumps and loads each into a temporary database,
+then drops it. The sites are not touched. Do it after configuring and every now and then: it is the proof that the
+backups can be restored.
+
+**Restore a site.** It stops the site (and the back office that shares its data), saves the current database in
+`/var/lib/deploydotnet-backup/before-restore`, replaces the database with the backup's one and puts the backup's files
+back. Files added afterwards stay. If the backup's `APP_KEY` differs from the current one, it is put back: **deploy**
+the sites then. The server needs free space for a copy of the site's files while restoring.
+
+**Rebuilding a lost server:**
+
+1. provision the new server and install the database (and Redis) from **Services**;
+2. recreate the sites with **Restore / import sites from a file** (export them now and then, and after changing
+   variables);
+3. in **Backups**, configure the same destination, answer that it already holds backups and give the password.
+   Do **not** turn on the daily backup yet;
+4. **Restore a site** for each site, deploy, then turn on the daily backup from **Configure**.
+
+Without an export file, the variables are in the backup: on any computer with restic,
+`restic -r <destination> restore latest --include /etc/deploydotnet --target recovered`.
+
+The log of the nightly run is in `journalctl -u dd-backup`; the last result in **List backups**.
+
+---
+
 ## Server layout
 
 | What | Where |
@@ -726,7 +772,8 @@ not delete it when removing the site), with a new password; on another server it
 | Certificate | `/etc/letsencrypt/live/<site>/` |
 | Site deploy key (owned by the SSH user, 0600) | `~/.ssh/deploydotnet/<site>_ed25519` |
 | SDKs required by `global.json` and missing from apt (build only) | `/opt/deploydotnet/dotnet` |
-| SQL Server and Redis admin passwords (root, 0600) | `/etc/deploydotnet/secrets/` |
+| SQL Server and Redis admin passwords, backup settings (root, 0600) | `/etc/deploydotnet/secrets/` |
+| Backup script and timer | `/usr/local/lib/deploydotnet/backup.sh`, `dd-backup.timer` |
 
 The systemd and nginx files are generated by the tool: manual changes are overwritten by
 **Regenerate configuration** and by some operations (e.g. HTTPS, domains).
@@ -792,7 +839,7 @@ sudo certbot certificates
 ## Current limitations
 
 - For .NET the tool does not run database migrations (see [Preparing the application](#preparing-the-application)).
-- No automatic database backups; site exports do not include their data.
+- Backups cover PostgreSQL and MariaDB, not SQL Server; site exports do not include data (see [Backups](#backups)).
 - One version per service at a time; changing version does not migrate data.
 - One PHP version per server.
 - An existing site cannot be connected to a database or Redis from the menu yet: it is done at creation.

@@ -15,7 +15,7 @@ public sealed class MainMenu(RemoteHost host)
     private SiteManager Sites => new(host, _registry);
     private ServicesMenu ServicesMenu => new(new ServiceManager(host, _registry));
 
-    private enum Action { List, Add, Update, Remove, Export, Import, Services, Provision, ServerStatus, Disconnect }
+    private enum Action { List, Add, Update, Remove, Export, Import, Backups, Services, Provision, ServerStatus, Disconnect }
 
     private static readonly Dictionary<Action, string> Labels = new()
     {
@@ -25,6 +25,7 @@ public sealed class MainMenu(RemoteHost host)
         [Action.Remove] = "Remove site",
         [Action.Export] = "Export sites to a file (configuration backup)",
         [Action.Import] = "Restore / import sites from a file",
+        [Action.Backups] = "Backups: databases and uploaded files (encrypted, off the server)",
         [Action.Services] = "Services: databases and Redis (install / uninstall)",
         [Action.Provision] = "Provision server (nginx, firewall, .NET, PHP/FrankenPHP)",
         [Action.ServerStatus] = "Server status",
@@ -44,6 +45,7 @@ public sealed class MainMenu(RemoteHost host)
                 case Action.List: await ListAsync(); break;
                 case Action.Add: await new AddSiteWizard(host, _registry).RunAsync(); break;
                 case Action.Services: await ServicesMenu.RunAsync(); break;
+                case Action.Backups: await new BackupUi(new BackupManager(host), _registry).RunAsync(); break;
                 case Action.Update: await new UpdateSiteMenu(Sites, _registry, new ServiceManager(host, _registry), host.Profile.Name).RunAsync(); break;
                 case Action.Remove: await RemoveAsync(); break;
                 case Action.Export: await ExportAsync(); break;
