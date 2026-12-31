@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Backups** in the main menu: daily encrypted backups (restic) of the databases, the sites' persistent files and
+  their configuration, to S3-compatible storage or SFTP, with retention, a verification that loads the dumps into
+  temporary databases, and the restore of a site.
 - Site settings for what an app needs from the server: **Ubuntu packages** and **PostgreSQL extensions** (e.g.
   `postgis`), installed at every deploy if missing, and **Largest upload**, which raises the limit of nginx and, for
   Laravel, of PHP for that site only.
