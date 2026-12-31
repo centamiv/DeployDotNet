@@ -21,7 +21,9 @@ fi
 if [ -n "$PG_EXTENSIONS" ]; then
   command -v psql >/dev/null || die "PostgreSQL is not installed: install it from Services."
   run_sql() { sudo -u postgres psql -X -v ON_ERROR_STOP=1 -tAq -d "$DB_NAME" -c "$1"; }
-  major=$(( $(run_sql 'SHOW server_version_num') / 10000 ))
+  # On its own line: inside $(( )) a failure of psql would surface as an arithmetic error.
+  version="$(run_sql 'SHOW server_version_num')"
+  major=$(( version / 10000 ))
   for extension in $PG_EXTENSIONS; do
     [ -z "$(run_sql "SELECT 1 FROM pg_extension WHERE extname = '${extension}'")" ] || continue
     if [ -z "$(run_sql "SELECT 1 FROM pg_available_extensions WHERE name = '${extension}'")" ]; then
