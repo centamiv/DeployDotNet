@@ -113,6 +113,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         // A feature turned on after creation, or an import without variables, may need new ones.
         if (provider.EnsureSecrets(site, env)) await WriteEnvAsync(site, env, ct);
 
+        await InstallRequirementsAsync(site, ct);
         var build = await RunOrThrow(provider.BuildScript(site, env), "Build failed", ct);
         var release = ReadMarker(build.Output, "DD_RELEASE") ?? throw new InvalidOperationException("The build script did not report the release.");
         var changed = provider.ApplyBuildResult(site, key => ReadMarker(build.Output, key));
@@ -126,6 +127,17 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
         await registry.SaveAsync(site, ct);
 
         await CompleteEdgeSetupAsync(site, ct);
+    }
+
+    private async Task InstallRequirementsAsync(SiteDefinition site, CancellationToken ct)
+    {
+        if (site.SystemPackages.Count == 0 && site.PostgresExtensions.Count == 0) return;
+        await RunOrThrow("site-requirements.sh", "Installing what the app needs failed", ct, new()
+        {
+            ["SYSTEM_PACKAGES"] = string.Join(' ', site.SystemPackages),
+            ["PG_EXTENSIONS"] = site.Database == DatabaseKind.PostgreSql ? string.Join(' ', site.PostgresExtensions) : "",
+            ["DB_NAME"] = site.DatabaseName,
+        });
     }
 
     /// <summary>
@@ -550,7 +562,7 @@ public sealed class SiteManager(RemoteHost host, SiteRegistry registry)
             ["NGINX_CONF"] = site.NginxConfPath,
             ["NGINX_ENABLED"] = site.NginxEnabledPath,
             ["ENV_FILE"] = site.EnvFilePath,
-            ["CONFIG_FILES"] = $"{site.DefaultsFilePath} {site.CaddyfilePath} {site.AccessFilePath}",
+            ["CONFIG_FILES"] = $"{site.DefaultsFilePath} {site.CaddyfilePath} {site.AccessFilePath} {site.PhpIniPath}",
             ["MANIFEST"] = site.ManifestPath,
             ["DELETE_CERT"] = deleteCertificate ? "1" : "0",
             ["REDIS_PREFIXES"] = string.Join(' ', prefixes),

@@ -483,9 +483,9 @@ getcomposer.org (checksum verified), Node.js 24 from NodeSource.
 
 - the app may be in a subfolder of a monorepo: set the app folder; local packages (Composer `path` repositories) are
   copied into the release
-- PostgreSQL extensions that only an administrator can create, such as PostGIS, installed by hand before the
-  migrations that need them: the first deploy creates the database and stops there, so run
-  `sudo apt install postgresql-18-postgis-3`, then `sudo -u postgres psql -d <database> -c 'CREATE EXTENSION postgis'`, and deploy again
+- PostgreSQL extensions that only an administrator can create, such as PostGIS, listed in **Settings** →
+  *PostgreSQL extensions* (see [What the app needs from the server](#what-the-app-needs-from-the-server)). A first
+  deploy that fails for a missing one leaves the site registered: add it there and deploy again
 - `composer.lock` committed, and the lock file of your JavaScript package manager if you use one
   (npm, pnpm, Yarn and Bun are recognized).
 - The packages of the features you turn on (`laravel/horizon`, `laravel/reverb`...), already installed and
@@ -502,6 +502,19 @@ getcomposer.org (checksum verified), Node.js 24 from NodeSource.
 
 If the health check fails the previous release comes back, but **migrations are not rolled back**: keep
 them compatible with the previous version of the code.
+
+### What the app needs from the server
+
+Three settings of the site (**Manage site → Settings**) replace the commands you would otherwise run on the server:
+
+| Setting | Example | What it does |
+| --- | --- | --- |
+| Ubuntu packages | `ffmpeg` | installed with apt at every deploy, if missing |
+| PostgreSQL extensions (PostgreSQL sites) | `postgis` | created in the site's database at every deploy, before the migrations; installs the package of `postgis` and `vector` too |
+| Largest upload | `510` | raises nginx's `client_max_body_size` and, for Laravel, this site's `upload_max_filesize` and `post_max_size` |
+
+Deploys repeat them without harm. Removing an entry uninstalls and drops nothing. They are saved with the site, so an
+export restores them on another server.
 
 ### Processes
 
@@ -562,7 +575,8 @@ Set the same variables as in your `.env` from **Environment variables / secrets*
   **Provision server** moves and restarts them all.
 - PHP, FrankenPHP and Node.js do **not** update by themselves: run **Provision server** again, or `sudo apt upgrade`
   and then restart the sites.
-- Your own PHP settings go in `/etc/php-zts/conf.d/99-local.ini`. Requests are limited to 30 MB by both nginx and PHP.
+- Your own PHP settings go in `/etc/php-zts/conf.d/99-local.ini`. Uploads are limited to 30 MB by both nginx and PHP,
+  unless the site raises **Largest upload**.
 - **SQL Server**: uncomment the `encrypt` and `trust_server_certificate` lines of the `sqlsrv` connection in
   `config/database.php`, because the local server has a self-signed certificate. For a SQL Server elsewhere, install Microsoft's `msodbcsql18` package.
 - Only `index.php` runs: any other `.php` address answers 404.
@@ -697,6 +711,7 @@ not delete it when removing the site), with a new password; on another server it
 | --- | --- |
 | Site descriptions (source of truth) | `/etc/deploydotnet/sites/<site>.json` |
 | Secrets (root, 0600) | `/etc/deploydotnet/env/<site>.env` |
+| PHP settings of one Laravel site | `/etc/deploydotnet/php/<site>/site.ini` |
 | Password of protected sites (hash; root and nginx, 0640) | `/etc/deploydotnet/access/<site>` |
 | Automatic variables of Laravel sites (root, 0600) | `/etc/deploydotnet/env/<site>.defaults.env` |
 | FrankenPHP configuration (classic mode) | `/etc/deploydotnet/frankenphp/<site>.Caddyfile` |

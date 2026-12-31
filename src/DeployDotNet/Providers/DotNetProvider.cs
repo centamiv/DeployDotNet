@@ -120,7 +120,7 @@ public sealed class DotNetProvider : ISiteProvider
 
     public string NginxServerBody(SiteDefinition site) => $$"""
             # Kestrel default MaxRequestBodySize is 30 MB
-            client_max_body_size 30m;
+            client_max_body_size {{UploadLimit.RequestMb(site)}}m;
 
             location / {
                 proxy_pass         http://127.0.0.1:{{site.InternalPort}};

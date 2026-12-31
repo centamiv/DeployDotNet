@@ -51,6 +51,18 @@ public sealed class SiteDefinition
     /// </summary>
     public List<string> PersistentFolders { get; set; } = [];
 
+    /// <summary>Ubuntu packages the app needs on the server (e.g. ffmpeg): missing ones are installed at every deploy.</summary>
+    public List<string> SystemPackages { get; set; } = [];
+
+    /// <summary>
+    /// PostgreSQL extensions of the site's database, created by the administrator at every deploy: some (postgis)
+    /// cannot be created by the app's own user, so its migrations would fail.
+    /// </summary>
+    public List<string> PostgresExtensions { get; set; } = [];
+
+    /// <summary>Largest file the site accepts, in MB; 0 keeps the default (<see cref="UploadLimit.DefaultMb"/>).</summary>
+    public int MaxUploadMb { get; set; }
+
     public DatabaseKind Database { get; set; } = DatabaseKind.None;
     public string? DatabaseName { get; set; }
     public string? DatabaseUser { get; set; }
@@ -87,6 +99,9 @@ public sealed class SiteDefinition
     [JsonIgnore] public string DefaultsFilePath => $"{RemotePaths.EnvDir}/{Name}.defaults.env";
     [JsonIgnore] public string UnitFilePath => $"/etc/systemd/system/{ServiceName}.service";
     [JsonIgnore] public string CaddyfilePath => $"{RemotePaths.FrankenPhpDir}/{Name}.Caddyfile";
+    /// <summary>PHP settings of this site alone, read besides the server's ones.</summary>
+    [JsonIgnore] public string PhpIniDir => $"{RemotePaths.PhpDir}/{Name}";
+    [JsonIgnore] public string PhpIniPath => $"{PhpIniDir}/site.ini";
     /// <summary>Password file of <see cref="Access"/>, read by nginx.</summary>
     [JsonIgnore] public string AccessFilePath => $"{RemotePaths.AccessDir}/{Name}";
     [JsonIgnore] public string NginxConfPath => $"/etc/nginx/sites-available/{Name}.conf";
@@ -98,6 +113,39 @@ public sealed class SiteDefinition
     [JsonIgnore]
     public IEnumerable<int> UsedPorts =>
         new[] { InternalPort, Laravel?.ReverbPort ?? 0, Laravel?.NightwatchPort ?? 0 }.Where(p => p > 0);
+}
+
+/// <summary>Names of <see cref="SiteDefinition.SystemPackages"/> and <see cref="SiteDefinition.PostgresExtensions"/>.</summary>
+public static partial class Requirements
+{
+    public const int Max = 20;
+
+    public static bool IsValidPackage(string name) => PackageRegex().IsMatch(name);
+
+    public static bool IsValidExtension(string name) => ExtensionRegex().IsMatch(name);
+
+    /// <summary>Parses a space/comma separated list; null if any entry is invalid.</summary>
+    public static List<string>? Parse(string input, Func<string, bool> isValid)
+    {
+        var list = input.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();
+        return list.Count <= Max && list.All(isValid) ? list : null;
+    }
+
+    // Debian package names; the first character keeps them from being read as options of apt-get.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z0-9][a-z0-9+.-]{1,99}\z")]
+    private static partial System.Text.RegularExpressions.Regex PackageRegex();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z][a-z0-9_-]{0,62}\z")]
+    private static partial System.Text.RegularExpressions.Regex ExtensionRegex();
+}
+
+public static class UploadLimit
+{
+    public const int DefaultMb = 30;
+    public const int MaxMb = 4096;
+
+    /// <summary>Size of a whole request: the files of a form plus its other fields.</summary>
+    public static int RequestMb(SiteDefinition site) => site.MaxUploadMb == 0 ? DefaultMb : site.MaxUploadMb + 10;
 }
 
 public static partial class PersistentFolder
@@ -137,5 +185,6 @@ public static class RemotePaths
     public const string SecretsDir = ConfigRoot + "/secrets";
     public const string FrankenPhpDir = ConfigRoot + "/frankenphp";
     public const string AccessDir = ConfigRoot + "/access";
+    public const string PhpDir = ConfigRoot + "/php";
     public const string SystemdDir = "/etc/systemd/system";
 }

@@ -235,6 +235,12 @@ public sealed class LaravelProvider : ISiteProvider
     public IReadOnlyList<ConfigFile> ConfigFiles(SiteDefinition site)
     {
         var files = new List<ConfigFile> { new(site.DefaultsFilePath, EnvFile.Serialize(LaravelEnvironment.Defaults(site)), "0600") };
+        if (site.MaxUploadMb > 0)
+        {
+            files.Add(new(site.PhpIniPath,
+                "; Managed by DeployDotNet - do not edit by hand, changes will be overwritten.\n" +
+                $"upload_max_filesize = {site.MaxUploadMb}M\npost_max_size = {UploadLimit.RequestMb(site)}M\n"));
+        }
         // In Octane mode the Caddyfile comes with the release: see site-build-laravel.sh.
         if (LaravelEnvironment.Options(site).Server == LaravelServer.Classic)
             files.Add(new(site.CaddyfilePath, CaddyfileTemplate.Render(site)));
@@ -245,8 +251,8 @@ public sealed class LaravelProvider : ISiteProvider
     {
         var o = LaravelEnvironment.Options(site);
         var body = $$"""
-                # Same limit as upload_max_filesize in /etc/php-zts/conf.d/99-deploydotnet.ini
-                client_max_body_size 30m;
+                # Same limit as PHP's post_max_size: see the site's settings
+                client_max_body_size {{UploadLimit.RequestMb(site)}}m;
 
                 proxy_http_version 1.1;
                 proxy_set_header   Host $host;

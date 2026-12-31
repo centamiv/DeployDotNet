@@ -101,6 +101,12 @@ public static partial class SiteTransfer
         if (s.KeepReleases is < 2 or > 50) yield return "invalid number of releases to keep (2-50)";
         if (s.PersistentFolders is { } pf && (pf.Count > PersistentFolder.Max || !pf.All(PersistentFolder.IsValid) || PersistentFolder.Overlap(pf)))
             yield return "invalid persistent folders";
+        if (s.SystemPackages is { } sp && (sp.Count > Requirements.Max || !sp.All(Requirements.IsValidPackage)))
+            yield return "invalid Ubuntu packages";
+        if (s.PostgresExtensions is { } pe && (pe.Count > Requirements.Max || !pe.All(Requirements.IsValidExtension) ||
+                                               pe.Count > 0 && s.Database != DatabaseKind.PostgreSql))
+            yield return "invalid PostgreSQL extensions";
+        if (s.MaxUploadMb is < 0 or > UploadLimit.MaxMb) yield return "invalid upload size";
         if (!Enum.IsDefined(s.Database)) yield return "invalid database";
         if (s.Database != DatabaseKind.None && (!IsValidDbIdentifier(s.DatabaseName) || !IsValidDbIdentifier(s.DatabaseUser)))
             yield return "invalid database name or user";
@@ -145,6 +151,9 @@ public static partial class SiteTransfer
             HealthCheckPath = s.HealthCheckPath,
             KeepReleases = s.KeepReleases,
             PersistentFolders = [.. s.PersistentFolders ?? []],
+            SystemPackages = [.. s.SystemPackages ?? []],
+            PostgresExtensions = [.. s.PostgresExtensions ?? []],
+            MaxUploadMb = s.MaxUploadMb,
             Database = s.Database,
             DatabaseName = s.Database == DatabaseKind.None ? null : s.DatabaseName,
             DatabaseUser = s.Database == DatabaseKind.None ? null : s.DatabaseUser,

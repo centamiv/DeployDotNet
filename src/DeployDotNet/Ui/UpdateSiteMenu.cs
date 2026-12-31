@@ -200,6 +200,21 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, S
             .. SiteUis.For(site).Settings(site),
             new("Persistent folders", _ => Task.FromResult(EditPersistentFolders(site)),
                 site.PersistentFolders.Count == 0 ? "none" : string.Join(", ", site.PersistentFolders)),
+            new("Ubuntu packages (e.g. ffmpeg)", _ => Task.FromResult(EditSystemPackages(site)), List(site.SystemPackages)),
+            .. site.Database != DatabaseKind.PostgreSql ? [] : new SiteAction[]
+            {
+                new("PostgreSQL extensions (e.g. postgis)", _ => Task.FromResult(EditExtensions(site)), List(site.PostgresExtensions)),
+            },
+            new("Largest upload", _ =>
+            {
+                var current = site.MaxUploadMb == 0 ? UploadLimit.DefaultMb : site.MaxUploadMb;
+                if (site.Kind == SiteKind.DotNet)
+                    AnsiConsole.MarkupLine("[grey]This raises nginx's limit: raise Kestrel's MaxRequestBodySize in the app too.[/]");
+                var picked = AskNumber("Largest file the site accepts (MB):", current, 1, UploadLimit.MaxMb);
+                if (picked == current) return Task.FromResult(ChangeEffect.None);
+                site.MaxUploadMb = picked == UploadLimit.DefaultMb ? 0 : picked;
+                return Task.FromResult(ChangeEffect.Restart);
+            }, $"{(site.MaxUploadMb == 0 ? UploadLimit.DefaultMb : site.MaxUploadMb)} MB"),
             new("Health check path", _ =>
             {
                 site.HealthCheckPath = Ask("Health check path (e.g. / or /health):", site.HealthCheckPath,
@@ -215,6 +230,46 @@ public sealed class UpdateSiteMenu(SiteManager manager, SiteRegistry registry, S
         ];
         var choice = Choose("Setting to change", settings);
         await ApplyChangeAsync(site, await choice.RunAsync(new SiteUiContext(manager, services)));
+    }
+
+    private static string List(List<string> values) => values.Count == 0 ? "none" : string.Join(", ", values);
+
+    private static ChangeEffect EditSystemPackages(SiteDefinition site)
+    {
+        AnsiConsole.MarkupLine("[grey]Installed with apt at every deploy, if missing. Removing one from the list does not uninstall it.[/]");
+        var packages = AskNames("Ubuntu packages", site.SystemPackages, Requirements.IsValidPackage);
+        if (packages.SequenceEqual(site.SystemPackages)) { AnsiConsole.MarkupLine("Nothing changed."); return ChangeEffect.None; }
+        site.SystemPackages = packages;
+        return ChangeEffect.Deploy;
+    }
+
+    private static ChangeEffect EditExtensions(SiteDefinition site)
+    {
+        AnsiConsole.MarkupLine("[grey]Created at every deploy, if missing, before the migrations. The packages of postgis and vector " +
+                               "are installed too. Removing one from the list does not drop it.[/]");
+        var extensions = AskNames("PostgreSQL extensions", site.PostgresExtensions, Requirements.IsValidExtension);
+        if (extensions.SequenceEqual(site.PostgresExtensions)) { AnsiConsole.MarkupLine("Nothing changed."); return ChangeEffect.None; }
+        site.PostgresExtensions = extensions;
+        return ChangeEffect.Deploy;
+    }
+
+    /// <summary>Asks for a list of names. Empty keeps the current one; "-" clears it.</summary>
+    private static List<string> AskNames(string title, List<string> current, Func<string, bool> isValid)
+    {
+        var prompt = new TextPrompt<string>(current.Count == 0
+                ? $"{title} (space separated, empty for none):"
+                : $"{title} (space separated, empty to keep [bold]{Markup.Escape(string.Join(" ", current))}[/], - for none):")
+            .AllowEmpty()
+            .Validate(v => v.Trim() is "" or "-" || Requirements.Parse(v, isValid) is not null
+                ? ValidationResult.Success()
+                : ValidationResult.Error($"Names in lowercase letters, digits and punctuation, at most {Requirements.Max}"));
+        var answer = AnsiConsole.Prompt(prompt).Trim();
+        return answer switch
+        {
+            "" => current,
+            "-" => [],
+            _ => Requirements.Parse(answer, isValid)!,
+        };
     }
 
     private static ChangeEffect EditPersistentFolders(SiteDefinition site)

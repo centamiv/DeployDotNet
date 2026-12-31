@@ -71,6 +71,10 @@ public static class LaravelUnitTemplates
             : new UnitFile($"{name}@.service", content, [.. Enumerable.Range(1, processes).Select(i => $"{name}@{i}.service")]);
     }
 
+    // The empty entry before ':' keeps the server's folder; the site's one is read after it, and wins.
+    private static string PhpSettings(SiteDefinition site) =>
+        site.MaxUploadMb == 0 ? "" : $"\nEnvironment=PHP_INI_SCAN_DIR=:{site.PhpIniDir}";
+
     private static string Unit(SiteDefinition site, string description, string start, int stopSeconds, int? files, string capabilities = "")
     {
         var after = "network-online.target" + site.Database switch
@@ -99,7 +103,7 @@ public static class LaravelUnitTemplates
             SyslogIdentifier=%N
             User={site.SystemUser}
             Group={site.SystemUser}
-            {(files is null ? "# Default limit on open files" : $"LimitNOFILE={files}")}
+            {(files is null ? "# Default limit on open files" : $"LimitNOFILE={files}")}{PhpSettings(site)}
 
             # Settings derived by the tool, then the site's variables and secrets, which win
             EnvironmentFile={site.DefaultsFilePath}
